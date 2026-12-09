@@ -1,0 +1,202 @@
+# WHXY CW32L012 platform definition
+# Toolchain : Arm Toolchain for Embedded 23.1.0 (Arm Clang / LLD / picolibc)
+# Programmer: xPack OpenOCD 0.12.0-7 (CMSIS-DAP or J-Link, see tools/openocd_cw32.cfg)
+# Headers   : ARM.CMSIS 6.4.0 (official CMSIS-Core), SEGGER.RTT 8.58.0 (official)
+name=WCH CW32L012 Boards (WHXY)
+version=0.0.1
+
+# ----------------
+# Tool locations (packages/WHXY/tools/<name>/<version>)
+# ----------------
+# packages/WHXY/hardware/CW32L012/<ver>  ->  packages/WHXY/tools
+whxy.tools.path={runtime.platform.path}/../../../tools
+compiler.path={whxy.tools.path}/ATfE/23.1.0/bin/
+compiler.cmsis.path={whxy.tools.path}/ARM.CMSIS/6.4.0/CMSIS/Core/Include
+compiler.rtt.path={whxy.tools.path}/SEGGER.RTT/8.58.0/RTT
+compiler.rtt.conf.path={whxy.tools.path}/SEGGER.RTT/8.58.0/Config
+
+# ----------------
+# Compile variables
+# ----------------
+compiler.warning_flags=-w
+compiler.warning_flags.none=-w
+compiler.warning_flags.default=
+compiler.warning_flags.more=-Wall
+compiler.warning_flags.all=-Wall -Wextra
+
+compiler.c.cmd=clang
+compiler.cpp.cmd=clang++
+compiler.S.cmd=clang
+compiler.ar.cmd=llvm-ar
+compiler.c.elf.cmd=clang++
+compiler.objcopy.cmd=llvm-objcopy
+compiler.elf2hex.cmd=llvm-objcopy
+compiler.size.cmd=llvm-size
+
+# CMSIS-style device layer lives at the platform root (mcu/inc + mcu/src),
+# outside cores/.  arduino-cli only compiles sources under cores/ and
+# variants/, so mcu/src is built by the prebuild hook below and its object is
+# added to the link line by hand.
+compiler.sdk.path={runtime.platform.path}/mcu
+
+# Target / language.  -fno-exceptions -fno-rtti also select the small
+# "soft_nofp_size" picolibc multilib of the ATfE runtimes.
+compiler.cpu.flags=--target=thumbv6m-unknown-none-eabi -mcpu=cortex-m0plus -mthumb -fno-exceptions -fno-rtti -fno-unwind-tables -fno-asynchronous-unwind-tables
+
+compiler.define=-DF_CPU={build.f_cpu} -DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_{build.arch} -DCW_{build.cw_rtc} -DCW_TRIM_REF={build.cw_trim_ref} -DARDUINO_ANALOGOUT_{build.analogout} -DARDUINO_SERIAL_BACKEND_{build.uart_backend} -DCW_HAS_UART1={build.cw_uart1} -DCW_HAS_UART2={build.cw_uart2} -DCW_HAS_UART3={build.cw_uart3} -DCW_HAS_SPI1={build.cw_spi1} -DCW_HAS_SPI2={build.cw_spi2} -DCW_HAS_SPI3={build.cw_spi3} -DCW_HAS_I2C1={build.cw_i2c1} -DCW_HAS_I2C2={build.cw_i2c2} -DCW_SPL_ENABLED={build.cw_spl} {build.printf_define} {build.io_define} {build.io_impl} -DBUFFER_SIZE_UP=512 -DBUFFER_SIZE_DOWN=64
+
+# {compiler.*.extra_flags} is the Arduino convention for flags appended with
+# --build-property / "custom build properties".  arduino-cli does NOT expand a
+# placeholder that has no definition (it is passed to the compiler verbatim),
+# so every one of them must be declared here, empty by default.
+compiler.c.extra_flags=
+compiler.cpp.extra_flags=
+compiler.S.extra_flags=
+compiler.c.elf.extra_flags=
+compiler.c.flags=-c {build.opt_flags} -g {compiler.warning_flags} {compiler.cpu.flags} {build.lto_flags} -std=gnu11 -ffunction-sections -fdata-sections -MMD {compiler.c.extra_flags}
+compiler.cpp.flags=-c {build.opt_flags} -g {compiler.warning_flags} {compiler.cpu.flags} {build.lto_flags} -std=gnu++17 -ffunction-sections -fdata-sections -fno-threadsafe-statics -MMD {compiler.cpp.extra_flags}
+compiler.S.flags=-c -g -x assembler-with-cpp {compiler.cpu.flags} -MMD {compiler.S.extra_flags}
+compiler.ar.flags=rcs
+
+# Link: lld, no picolibc crt0 (the core's startup_cw32l012.S does the job),
+# libc + libm + the picolibc dummy host syscalls (stdout/stderr objects).
+# {build.lto_link_flags} forces the EAU division hooks (__aeabi_*div) into
+# the link so they win over the compiler-rt fallbacks even under LTO.
+compiler.c.elf.flags={build.opt_flags} {compiler.cpu.flags} {build.lto_flags} {build.lto_link_flags} -fuse-ld=lld -nostartfiles -Wl,--gc-sections -Wl,--print-memory-usage {compiler.c.elf.extra_flags}
+
+# NOTE: no quotes around -I paths — arduino-cli passes recipe arguments to the
+# compiler verbatim, so quotes would become part of the path.
+compiler.includes=-I{build.core.path} -I{compiler.sdk.path}/inc -I{build.variant.path} -I{compiler.cmsis.path} -I{compiler.rtt.path} -I{compiler.rtt.conf.path}
+
+# ----------------
+# SPL driver build switch
+# ----------------
+# The core is pure-register; the SPL drivers under mcu/src are only needed by
+# sketches that include the vendor headers directly.  Compiling all 28 files on
+# every build is expensive, so the Tools menu "SPL Drivers" switch defaults to
+# disabled.  When off, the hook commands are replaced by a no-op and libspl.a
+# is dropped from the link line; system_cw32l012.c (SystemInit/SystemCoreClock)
+# is always compiled because the core needs it.
+build.cw_spl=0
+build.spl_noop=cmd /c exit 0
+build.spl_prefix={compiler.path}{compiler.c.cmd} {compiler.c.flags} {compiler.define} {compiler.includes}
+build.spl_ar_prefix="{compiler.path}{compiler.ar.cmd}" {compiler.ar.flags}
+build.spl_system_object="{build.path}/mcu_system_cw32l012.o"
+build.spl_archive="{build.path}/libspl.a"
+
+# ----------------
+# Compile patterns
+# ----------------
+# mcu/src lives outside cores/, so arduino-cli never sees it.  Every file the
+# sketch may call is compiled by a prebuild hook; the drivers go into libspl.a
+# so lld pulls only the members that are actually referenced.
+# NOTE: hook numbers are 4-digit on purpose (1001..1030).  With plain 1..30
+# numbers arduino-cli silently skipped 4..9 (verified on arduino-cli 1.x);
+# 1001..1030 all execute.
+# cw32l012_systick.c is left out on purpose: the core owns SysTick (core_tick.cpp),
+# and the SPL tick exports uwTick / GetTick / SysTick_Handler, which would collide.
+spl.cc={compiler.path}{compiler.c.cmd} {compiler.c.flags} {compiler.define} {compiler.includes}
+
+recipe.hooks.prebuild.1001.pattern={spl.cc} "{runtime.platform.path}/mcu/src/system_cw32l012.c" -o {build.spl_system_object}
+recipe.hooks.prebuild.1002.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_adc.c" -o "{build.path}/spl_cw32l012_adc.o"
+recipe.hooks.prebuild.1003.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_atim.c" -o "{build.path}/spl_cw32l012_atim.o"
+recipe.hooks.prebuild.1004.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_btim.c" -o "{build.path}/spl_cw32l012_btim.o"
+recipe.hooks.prebuild.1005.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_cordic.c" -o "{build.path}/spl_cw32l012_cordic.o"
+recipe.hooks.prebuild.1006.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_crc.c" -o "{build.path}/spl_cw32l012_crc.o"
+recipe.hooks.prebuild.1007.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_dac.c" -o "{build.path}/spl_cw32l012_dac.o"
+recipe.hooks.prebuild.1008.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_debug.c" -o "{build.path}/spl_cw32l012_debug.o"
+recipe.hooks.prebuild.1009.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_digitalsign.c" -o "{build.path}/spl_cw32l012_digitalsign.o"
+recipe.hooks.prebuild.1010.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_dma.c" -o "{build.path}/spl_cw32l012_dma.o"
+recipe.hooks.prebuild.1011.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_eau.c" -o "{build.path}/spl_cw32l012_eau.o"
+recipe.hooks.prebuild.1012.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_flash.c" -o "{build.path}/spl_cw32l012_flash.o"
+recipe.hooks.prebuild.1013.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_gpio.c" -o "{build.path}/spl_cw32l012_gpio.o"
+recipe.hooks.prebuild.1014.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_gtim.c" -o "{build.path}/spl_cw32l012_gtim.o"
+recipe.hooks.prebuild.1015.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_halltim.c" -o "{build.path}/spl_cw32l012_halltim.o"
+recipe.hooks.prebuild.1016.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_irmod.c" -o "{build.path}/spl_cw32l012_irmod.o"
+recipe.hooks.prebuild.1017.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_iwdt.c" -o "{build.path}/spl_cw32l012_iwdt.o"
+recipe.hooks.prebuild.1018.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_lpi2c.c" -o "{build.path}/spl_cw32l012_lpi2c.o"
+recipe.hooks.prebuild.1019.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_lptim.c" -o "{build.path}/spl_cw32l012_lptim.o"
+recipe.hooks.prebuild.1020.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_lvd.c" -o "{build.path}/spl_cw32l012_lvd.o"
+recipe.hooks.prebuild.1021.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_opa.c" -o "{build.path}/spl_cw32l012_opa.o"
+recipe.hooks.prebuild.1022.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_pwr.c" -o "{build.path}/spl_cw32l012_pwr.o"
+recipe.hooks.prebuild.1023.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_ram.c" -o "{build.path}/spl_cw32l012_ram.o"
+recipe.hooks.prebuild.1024.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_rtc.c" -o "{build.path}/spl_cw32l012_rtc.o"
+recipe.hooks.prebuild.1025.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_spi.c" -o "{build.path}/spl_cw32l012_spi.o"
+recipe.hooks.prebuild.1026.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_sysctrl.c" -o "{build.path}/spl_cw32l012_sysctrl.o"
+recipe.hooks.prebuild.1027.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_uart.c" -o "{build.path}/spl_cw32l012_uart.o"
+recipe.hooks.prebuild.1028.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_vc.c" -o "{build.path}/spl_cw32l012_vc.o"
+recipe.hooks.prebuild.1029.pattern={build.spl_prefix} "{runtime.platform.path}/mcu/src/cw32l012_wwdt.c" -o "{build.path}/spl_cw32l012_wwdt.o"
+recipe.hooks.prebuild.1030.pattern={build.spl_ar_prefix} {build.spl_archive} "{build.path}/spl_cw32l012_adc.o" "{build.path}/spl_cw32l012_atim.o" "{build.path}/spl_cw32l012_btim.o" "{build.path}/spl_cw32l012_cordic.o" "{build.path}/spl_cw32l012_crc.o" "{build.path}/spl_cw32l012_dac.o" "{build.path}/spl_cw32l012_debug.o" "{build.path}/spl_cw32l012_digitalsign.o" "{build.path}/spl_cw32l012_dma.o" "{build.path}/spl_cw32l012_eau.o" "{build.path}/spl_cw32l012_flash.o" "{build.path}/spl_cw32l012_gpio.o" "{build.path}/spl_cw32l012_gtim.o" "{build.path}/spl_cw32l012_halltim.o" "{build.path}/spl_cw32l012_irmod.o" "{build.path}/spl_cw32l012_iwdt.o" "{build.path}/spl_cw32l012_lpi2c.o" "{build.path}/spl_cw32l012_lptim.o" "{build.path}/spl_cw32l012_lvd.o" "{build.path}/spl_cw32l012_opa.o" "{build.path}/spl_cw32l012_pwr.o" "{build.path}/spl_cw32l012_ram.o" "{build.path}/spl_cw32l012_rtc.o" "{build.path}/spl_cw32l012_spi.o" "{build.path}/spl_cw32l012_sysctrl.o" "{build.path}/spl_cw32l012_uart.o" "{build.path}/spl_cw32l012_vc.o" "{build.path}/spl_cw32l012_wwdt.o"
+
+recipe.c.o.pattern="{compiler.path}{compiler.c.cmd}" {compiler.c.flags} {compiler.define} {compiler.includes} {includes} "{source_file}" -o "{object_file}"
+recipe.cpp.o.pattern="{compiler.path}{compiler.cpp.cmd}" {compiler.cpp.flags} {compiler.define} {compiler.includes} {includes} "{source_file}" -o "{object_file}"
+recipe.S.o.pattern="{compiler.path}{compiler.S.cmd}" {compiler.S.flags} {compiler.define} {compiler.includes} {includes} "{source_file}" -o "{object_file}"
+
+recipe.ar.pattern="{compiler.path}{compiler.ar.cmd}" {compiler.ar.flags} "{archive_file_path}" "{object_file}"
+
+recipe.c.combine.pattern="{compiler.path}{compiler.c.elf.cmd}" {compiler.c.elf.flags} "-T{runtime.platform.path}/mcu/target/{build.ldscript}" "-Wl,-Map,{build.path}/{build.project_name}.map" -o "{build.path}/{build.project_name}.elf" {object_files} {build.spl_system_object} -Wl,--start-group "{build.path}/{archive_file}" {build.spl_archive} -lc -lm -ldummyhost -Wl,--end-group
+
+# Exported images contain the flash-resident sections only (.data is emitted
+# at its flash load address).  Without -j, objcopy would pad the image from
+# flash up to the RAM address of .bss -> a 512 MB .bin.
+recipe.objcopy.bin.pattern="{compiler.path}{compiler.objcopy.cmd}" -O binary -j .isr_vector -j .text -j .rodata -j .data -j .ARM.exidx "{build.path}/{build.project_name}.elf" "{build.path}/{build.project_name}.bin"
+recipe.objcopy.hex.pattern="{compiler.path}{compiler.elf2hex.cmd}" -O ihex -j .isr_vector -j .text -j .rodata -j .data -j .ARM.exidx "{build.path}/{build.project_name}.elf" "{build.path}/{build.project_name}.hex"
+
+recipe.size.pattern="{compiler.path}{compiler.size.cmd}" -A "{build.path}/{build.project_name}.elf"
+# Flash usage = everything the chip stores: vector table, code, rodata, the
+# flash copy of .data and the exception index (same total as the linker's
+# "Memory region" table).
+recipe.size.regex=^(?:\.text|\.data|\.rodata|\.isr_vector|\.ARM\.exidx)\s+([0-9]+).*
+recipe.size.regex.data=^(?:\.data|\.bss|\.noinit)\s+([0-9]+).*
+
+# ----------------
+# Upload / burn bootloader — xPack OpenOCD
+# OpenOCD has no CW32 flash driver, so mcu/target/openocd_cw32.cfg
+# brings its own: it loads the WHXY Keil algorithm (FlashCW32L012.FLM,
+# shipped next to it in mcu/target) into RAM and runs it through the debug port, and
+# falls back to a direct FLASH-register driver if the .FLM is missing.
+# The sketch .elf is programmed directly (no hex/bin export).
+# Recipe notes:
+#   - "{{build.path}}" is the Arduino escape for a literal Tcl brace pair;
+#     without it Windows backslashes in the path are eaten by Tcl.
+#   - boards.txt needs "upload.protocol=swd", otherwise arduino-cli treats
+#     the board as programmer-only ("A programmer is required to upload").
+# ----------------
+# OpenOCD is a native Windows binary; this core is Windows-only.
+tools.openocd.cmd={whxy.tools.path}/xpack-openocd/0.12.0-7/bin/openocd.exe
+tools.openocd.search=-s "{whxy.tools.path}/xpack-openocd/0.12.0-7/openocd/scripts"
+# The onboard DAPLink is a CMSIS-DAP v1 HID device without a bulk endpoint.
+# OpenOCD's "auto" backend can pick usb_bulk and then fail with CMD_INFO;
+# pin the HID backend for the default Upload path.
+tools.openocd.interface=-f "{whxy.tools.path}/xpack-openocd/0.12.0-7/openocd/scripts/interface/cmsis-dap.cfg" -c "cmsis-dap backend hid"
+
+tools.openocd.upload.params.verbose=-d2
+tools.openocd.upload.params.quiet=
+tools.openocd.upload.pattern="{tools.openocd.cmd}" {tools.openocd.search} {tools.openocd.interface} {tools.openocd.upload.params.verbose} -c "adapter speed {upload.speed}" -f "{runtime.platform.path}/mcu/target/openocd_cw32.cfg" -c "set cw32_elf {{build.path}}" -c "cw32_flash $cw32_elf/{build.project_name}.elf" -c "shutdown"
+
+tools.openocd.program.params.verbose=-d2
+tools.openocd.program.params.quiet=
+tools.openocd.program.pattern={tools.openocd.upload.pattern}
+
+# External CMSIS-DAP probes through "Upload Using Programmer": leave the
+# backend at auto so CMSIS-DAP v2 (USB bulk) probes are also accepted.
+tools.openocd-cmsis-dap.cmd={tools.openocd.cmd}
+tools.openocd-cmsis-dap.search={tools.openocd.search}
+tools.openocd-cmsis-dap.interface=-f "{whxy.tools.path}/xpack-openocd/0.12.0-7/openocd/scripts/interface/cmsis-dap.cfg"
+
+tools.openocd-cmsis-dap.program.params.verbose=-d2
+tools.openocd-cmsis-dap.program.params.quiet=
+tools.openocd-cmsis-dap.program.pattern="{tools.openocd.cmd}" {tools.openocd.search} {tools.openocd-cmsis-dap.interface} {tools.openocd-cmsis-dap.program.params.verbose} -c "adapter speed {upload.speed}" -f "{runtime.platform.path}/mcu/target/openocd_cw32.cfg" -c "set cw32_elf {{build.path}}" -c "cw32_flash $cw32_elf/{build.project_name}.elf" -c "shutdown"
+
+# Same target file, J-Link adapter (nRST not required: reset via SYSRESETREQ)
+tools.openocd-jlink.cmd={tools.openocd.cmd}
+tools.openocd-jlink.search={tools.openocd.search}
+tools.openocd-jlink.interface=-f "{whxy.tools.path}/xpack-openocd/0.12.0-7/openocd/scripts/interface/jlink.cfg"
+
+tools.openocd-jlink.upload.params.verbose=-d2
+tools.openocd-jlink.upload.params.quiet=
+tools.openocd-jlink.upload.pattern="{tools.openocd.cmd}" {tools.openocd.search} {tools.openocd-jlink.interface} {tools.openocd-jlink.upload.params.verbose} -c "adapter speed {upload.speed}" -f "{runtime.platform.path}/mcu/target/openocd_cw32.cfg" -c "set cw32_elf {{build.path}}" -c "cw32_flash $cw32_elf/{build.project_name}.elf" -c "shutdown"
+
+tools.openocd-jlink.program.params.verbose=-d2
+tools.openocd-jlink.program.params.quiet=
+tools.openocd-jlink.program.pattern={tools.openocd-jlink.upload.pattern}

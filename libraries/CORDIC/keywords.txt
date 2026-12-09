@@ -1,0 +1,23 @@
+# Syntax colouring map for CORDIC
+
+#######################################
+# Datatypes (KEYWORD1)
+#######################################
+CORDICClass		KEYWORD1
+CORDIC		KEYWORD1
+
+#######################################
+# Methods and Functions (KEYWORD2)
+#######################################
+sin		KEYWORD2
+cos		KEYWORD2
+sinCos		KEYWORD2
+atan2		KEYWORD2
+atan		KEYWORD2
+sinhCosh		KEYWORD2
+sinh		KEYWORD2
+cosh		KEYWORD2
+atanh		KEYWORD2
+ln		KEYWORD2
+sqrt		KEYWORD2
+hypot		KEYWORD2

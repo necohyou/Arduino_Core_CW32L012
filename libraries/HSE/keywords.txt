@@ -1,0 +1,21 @@
+# Syntax colouring map for HSE
+
+#######################################
+# Datatypes (KEYWORD1)
+#######################################
+HSEClass		KEYWORD1
+HSE		KEYWORD1
+
+#######################################
+# Methods and Functions (KEYWORD2)
+#######################################
+begin		KEYWORD2
+end		KEYWORD2
+ready		KEYWORD2
+failed		KEYWORD2
+frequency		KEYWORD2
+
+#######################################
+# Constants (LITERAL1)
+#######################################
+HSE_DEFAULT_FREQ_HZ		LITERAL1

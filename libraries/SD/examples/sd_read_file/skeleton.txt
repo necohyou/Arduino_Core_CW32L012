@@ -1,0 +1,35 @@
+/*
+  sd_read_file — mount a FAT16 SD card over SPI1 and read a file.
+
+  Wiring (defaults): CS = PA04, SCK = PA05, MISO = PA06, MOSI = PA07.
+
+  The sketch mounts the volume, lists the root directory, then opens
+  README.TXT and prints its size plus the first 64 characters.  A card that
+  is not FAT16 super-floppy (no MBR) is rejected by mount() on purpose.
+*/
+
+#include "SD.h"
+
+void setup()
+{
+    Serial.begin(115200);
+
+    bool ok = SD.begin();
+    Serial.print("sd begin: ");
+    Serial.println(ok ? 1 : 0);
+    Serial.print("err=");
+    Serial.print(SD.lastError());
+    Serial.print(" r1=0x");
+    Serial.println(SD.lastResponse(), HEX);
+
+    if (!SD.mounted()) {
+        Serial.println("no FAT16 volume");
+        return;
+    }
+    Serial.print("sectors=");
+    Serial.print((unsigned long)SD.sectorCount());
+    Serial.print(" clusters=");
+    Serial.print((unsigned long)SD.clusterCount());
+    Serial.print(" root@" );
+    Serial.println((unsigned long)SD.listRoot((char (*)[13])0, 0)); /* keep API warm */
+}

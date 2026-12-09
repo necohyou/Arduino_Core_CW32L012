@@ -1,0 +1,15 @@
+# Syntax colouring map for LowPower
+
+#######################################
+# Datatypes (KEYWORD1)
+#######################################
+LowPowerClass		KEYWORD1
+LowPower		KEYWORD1
+
+#######################################
+# Methods and Functions (KEYWORD2)
+#######################################
+idle		KEYWORD2
+deepSleep		KEYWORD2
+sleepOnExit		KEYWORD2
+sleepForever		KEYWORD2

@@ -1,0 +1,18 @@
+# WHXY CW32L012 — programmers (both go through xPack OpenOCD)
+# The board is programmed through its on-board DAPLink (CMSIS-DAP) by default:
+#   Sketch > Upload            -> boards.txt upload.tool=openocd (DAPLink)
+#   Sketch > Upload Using Programmer -> one of the entries below
+#     cmsis-dap  : DAPLink / any CMSIS-DAP probe
+#     jlink      : Segger J-Link
+
+cmsis-dap.name=DAPLink (CMSIS-DAP)
+cmsis-dap.communication=usb
+cmsis-dap.protocol=swd
+cmsis-dap.program.tool=openocd-cmsis-dap
+cmsis-dap.program.extra_params=
+
+jlink.name=Segger J-Link
+jlink.communication=usb
+jlink.protocol=swd
+jlink.program.tool=openocd-jlink
+jlink.program.extra_params=

@@ -1,0 +1,21 @@
+# Build outputs
+*.o
+*.a
+*.d
+*.elf
+*.bin
+*.hex
+*.map
+build/
+.build/
+
+# Local Arduino data / caches
+tools/
+_versions/
+doc/
+.workbuddy/
+**/.vscode/
+
+# Temporary package files
+dist/*.tmp
+dist/*.partial

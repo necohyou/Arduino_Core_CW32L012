@@ -1,0 +1,296 @@
+# WHXY — CW32L012x8 Arduino board definitions
+# Toolchain: Arm Clang (ATfE) / LLD / picolibc   Programmer: OpenOCD
+# ---------------------------------------------------------------
+
+generic.name=CW32L012 Generic Board (CW32L012x8)
+generic.build.core=arduino
+generic.build.variant=Generic
+generic.build.board=CW32L012_GENERIC
+generic.build.arch=CW32L012
+generic.build.mcu=CW32L012x8
+generic.build.f_cpu=24000000L
+generic.build.cw_rtc=RTC_LSI
+generic.build.ldscript=CW32L012x8_FLASH.ld
+generic.build.extra_flags=-DARDUINO_CW32L012_GENERIC
+generic.upload.tool=openocd
+generic.upload.protocol=swd
+generic.upload.maximum_size=65024
+generic.upload.maximum_data_size=8192
+generic.upload.speed=10000
+
+# menu-controlled build keys (defaults = first menu entry of each menu)
+generic.build.analogout=PWM
+generic.build.uart_backend=UART
+generic.build.opt_flags=-Oz
+generic.build.lto_flags=-flto
+generic.build.lto_link_flags=-Wl,-u,__aeabi_uidiv -Wl,-u,__aeabi_idiv -Wl,-u,__aeabi_uidivmod -Wl,-u,__aeabi_idivmod
+generic.build.printf_define=
+generic.build.io_define=-D_PICOLIBC_PRINTF='i' -D_PICOLIBC_SCANF='i'
+generic.build.io_impl=-DCW_PRINTF_IMPL=__i_vfprintf -DCW_SCANF_IMPL=__i_vfscanf
+
+# ---------------------------------------------------------------
+menu.clock=HSI Frequency
+
+# 菜单第一项即默认项（Arduino 规则），所以 24 MHz 必须排首位
+# 选型依据见 extras/clock_uart_matrix.md §6.4：分频链越短越准，
+# 96 MHz 波特率误差最小（115200 仅 +0.04%），24 MHz 为默认最稳档
+generic.menu.clock.24m=24 MHz (default)
+generic.menu.clock.24m.build.f_cpu=24000000L
+generic.menu.clock.96m=96 MHz
+generic.menu.clock.96m.build.f_cpu=96000000L
+generic.menu.clock.32m=32 MHz
+generic.menu.clock.32m.build.f_cpu=32000000L
+generic.menu.clock.12m=12 MHz
+generic.menu.clock.12m.build.f_cpu=12000000L
+generic.menu.clock.8m=8 MHz
+generic.menu.clock.8m.build.f_cpu=8000000L
+generic.menu.clock.6m=6 MHz
+generic.menu.clock.6m.build.f_cpu=6000000L
+generic.menu.clock.3m=3 MHz
+generic.menu.clock.3m.build.f_cpu=3000000L
+generic.menu.clock.1m5=1.5 MHz
+generic.menu.clock.1m5.build.f_cpu=1500000L
+generic.menu.clock.16m=16 MHz
+generic.menu.clock.16m.build.f_cpu=16000000L
+generic.menu.clock.48m=48 MHz
+generic.menu.clock.48m.build.f_cpu=48000000L
+# 以下五档都是"超级 unsafe"：HSI RC 被拉出规格范围，Flash 等待写满 4 个。
+# 每档的 TRIM 码已经预存在 cores/arduino/oc_trim.h（本板实测，LSE 基准 0.5 s 窗），
+# 启动时 ClockManager 直接写入，微秒级就到目标频率，不再靠开机闭环慢慢调；
+# 需要更高精度时再用下面的 ref= 菜单选一个基准源做闭环修正。
+# 实测：64m=0x6D3→63.96、72m=0x710→71.97、128m=0x7DE→128.08、144m=0x7FA→143.76、
+# 147m=0x7FF→146.90 MHz（详见 extras/clock_oc.md，64 在 72 之上）
+generic.menu.clock.64m=64 MHz (super unsafe, stored trim)
+generic.menu.clock.64m.build.f_cpu=64000000L
+generic.menu.clock.72m=72 MHz (super unsafe, stored trim)
+generic.menu.clock.72m.build.f_cpu=72000000L
+generic.menu.clock.128m=128 MHz (super unsafe, stored trim)
+generic.menu.clock.128m.build.f_cpu=128000000L
+generic.menu.clock.144m=144 MHz (super unsafe, stored trim)
+generic.menu.clock.144m.build.f_cpu=144000000L
+generic.menu.clock.147m=147 MHz (super unsafe, max trim)
+generic.menu.clock.147m.build.f_cpu=147000000L
+
+# ---------------------------------------------------------------
+# 超频档的频率基准源（只对 64/72/128/144/147 MHz 这几档有意义，其余档忽略）
+#   trim = 直接用 oc_trim.h 里预存的 TRIM 码，不校准，启动最快
+#   lse  = 开机用 LSE 晶体的 0.5 s 窗做闭环
+#   lsi  = 开机用内部 LSI 的 0.5 s 窗做闭环（LSI 自身 +0.5% 会一起带进来）
+#   hse  = 以 32 MHz HSE 晶体为基准；RTC 不能直接吃 HSE（会挂死），
+#          所以 RTC 仍走 LSE/LSI 当尺子，把 SYSCLK 切到 HSE 量几窗，
+#          用 f_HSI = f_HSE × 窗内 HSI 周期数 / 窗内 HSE 周期数 做比值
+# 选非 trim 时开机多花 3~8 s（每个窗 0.5 s），见 extras/clock_oc.md §5.6
+menu.ref=Frequency Reference (overclock)
+
+generic.menu.ref.trim=trim: stored TRIM, no calibration (default, fast boot)
+generic.menu.ref.trim.build.cw_trim_ref=0
+generic.menu.ref.lse=lse: closed loop against the LSE crystal
+generic.menu.ref.lse.build.cw_trim_ref=1
+generic.menu.ref.lsi=lsi: closed loop against the internal LSI
+generic.menu.ref.lsi.build.cw_trim_ref=2
+generic.menu.ref.hse=hse: closed loop against the 32 MHz HSE crystal
+generic.menu.ref.hse.build.cw_trim_ref=3
+
+# ---------------------------------------------------------------
+menu.rtc=RTC Clock Source
+
+generic.menu.rtc.lsi=LSI (internal ~32.8 kHz)
+generic.menu.rtc.lsi.build.cw_rtc=RTC_LSI
+generic.menu.rtc.lse=LSE 32.768 kHz (PC14/PC15)
+generic.menu.rtc.lse.build.cw_rtc=RTC_LSE
+
+# ---------------------------------------------------------------
+menu.analogout=analogWrite Output
+
+generic.menu.analogout.pwm=PWM (timers, ~10 kHz)
+generic.menu.analogout.pwm.build.analogout=PWM
+generic.menu.analogout.dac=DAC (12-bit, PB00/PB01)
+generic.menu.analogout.dac.build.analogout=DAC
+
+# ---------------------------------------------------------------
+# Peripheral instances (multi-select: one on/off menu per instance).
+#
+# Every pad the datasheet lists for a UARTx/I2Cx/SPIx signal is routable
+# with setPins() before begin() (core/PinMux.h), so these menus only
+# decide WHICH instances exist; the pins are the sketch's choice.
+#
+# Default menu set: ONLY UART3 is on, because PF06/PF07 can only be
+# UART3 and they are the Serial pads of the core board:
+#   Serial  = UART3  RX=PF06 TX=PF07   (default)
+#
+# Everything else is off until enabled in Tools.  Default pads once on:
+#   Serial1 = UART1  RX=PA03 TX=PA02
+#   Serial2 = UART2  RX=PB01 TX=PB00
+#   SPI     = SPI1   SCK=PA05 MISO=PA06 MOSI=PA07   (suggested CS=PA04)
+#   SPI2    = SPI2   SCK=PB13 MISO=PB14 MOSI=PB15
+#   SPI3    = SPI3   SCK=PA09 MISO=PA10 MOSI=PA11   (PA10 also LPTIM PWM)
+#   Wire    = I2C1   SCL=PB06 SDA=PB07
+#   Wire1   = I2C2   SCL=PB10 SDA=PB11
+# An instance that is off does not exist at all (no object, no buffers,
+# no ISR); a sketch naming it fails to compile with "not declared".
+
+menu.uart1=UART1 (Serial1)
+generic.menu.uart1.off=Disabled (default)
+generic.menu.uart1.off.build.cw_uart1=0
+generic.menu.uart1.on=Enabled
+generic.menu.uart1.on.build.cw_uart1=1
+
+menu.uart2=UART2 (Serial2)
+generic.menu.uart2.off=Disabled (default)
+generic.menu.uart2.off.build.cw_uart2=0
+generic.menu.uart2.on=Enabled
+generic.menu.uart2.on.build.cw_uart2=1
+
+menu.uart3=UART3 (Serial)
+generic.menu.uart3.on=Enabled (default)
+generic.menu.uart3.on.build.cw_uart3=1
+generic.menu.uart3.off=Disabled
+generic.menu.uart3.off.build.cw_uart3=0
+
+# ---------------------------------------------------------------
+menu.uartbackend=Serial Backend
+
+generic.menu.uartbackend.uart=On-chip UART (UART3)
+generic.menu.uartbackend.uart.build.uart_backend=UART
+generic.menu.uartbackend.rtt=Segger RTT (debug probe)
+generic.menu.uartbackend.rtt.build.uart_backend=RTT
+
+menu.i2c1=I2C1 (Wire)
+generic.menu.i2c1.off=Disabled (default)
+generic.menu.i2c1.off.build.cw_i2c1=0
+generic.menu.i2c1.on=Enabled
+generic.menu.i2c1.on.build.cw_i2c1=1
+
+menu.i2c2=I2C2 (Wire1)
+generic.menu.i2c2.off=Disabled (default)
+generic.menu.i2c2.off.build.cw_i2c2=0
+generic.menu.i2c2.on=Enabled
+generic.menu.i2c2.on.build.cw_i2c2=1
+
+menu.spi1=SPI1 (SPI)
+generic.menu.spi1.off=Disabled (default)
+generic.menu.spi1.off.build.cw_spi1=0
+generic.menu.spi1.on=Enabled
+generic.menu.spi1.on.build.cw_spi1=1
+
+menu.spi2=SPI2 (SPI2)
+generic.menu.spi2.off=Disabled (default)
+generic.menu.spi2.off.build.cw_spi2=0
+generic.menu.spi2.on=Enabled
+generic.menu.spi2.on.build.cw_spi2=1
+
+menu.spi3=SPI3 (SPI3)
+generic.menu.spi3.off=Disabled (default)
+generic.menu.spi3.off.build.cw_spi3=0
+generic.menu.spi3.on=Enabled
+generic.menu.spi3.on.build.cw_spi3=1
+
+# ---------------------------------------------------------------
+menu.opt=Optimization
+
+# -Oz 为默认项（放首位）。clang 的 -Oz 比 -Os 更激进地砍体积：全 32 例实测
+# 31 例变小（平均 -7.6%，最大 -664 B），只有 AnalogInput 一例 +88 B（
+# LTO 少内联、analogRead 被拆成独立函数所致）。跳转表保留（switch-case 需要）。
+generic.menu.opt.oz=-Oz (min size, default)
+generic.menu.opt.oz.build.opt_flags=-Oz
+generic.menu.opt.os=-Os (size)
+generic.menu.opt.os.build.opt_flags=-Os
+generic.menu.opt.o2=-O2
+generic.menu.opt.o2.build.opt_flags=-O2
+generic.menu.opt.o1=-O1
+generic.menu.opt.o1.build.opt_flags=-O1
+generic.menu.opt.o0=-O0
+generic.menu.opt.o0.build.opt_flags=-O0
+
+# ---------------------------------------------------------------
+menu.lto=Link Time Optimization
+
+# Enabled 为默认项（放首位）
+generic.menu.lto.on=Enabled
+generic.menu.lto.on.build.lto_flags=-flto
+# LTO 下 __aeabi_*div* 的引用在链接期才生成，归档扫描阶段不会提取
+# eau_abi.S 对象，故用 -u 强制提取（同时让 picolibc 内部的除法也走 EAU）
+generic.menu.lto.on.build.lto_link_flags=-Wl,-u,__aeabi_uidiv -Wl,-u,__aeabi_idiv -Wl,-u,__aeabi_uidivmod -Wl,-u,__aeabi_idivmod
+generic.menu.lto.off=Disabled
+generic.menu.lto.off.build.lto_flags=
+generic.menu.lto.off.build.lto_link_flags=-Wl,-u,__aeabi_uidiv -Wl,-u,__aeabi_idiv -Wl,-u,__aeabi_uidivmod -Wl,-u,__aeabi_idivmod
+
+# ---------------------------------------------------------------
+menu.cw_spl=SPL Drivers
+
+# Default off: the core is pure-register and does not reference the SPL
+# drivers, so compiling all 28 files on every build only wastes time.
+# Enabled: prebuild hooks compile mcu/src SPL drivers into libspl.a and add it
+# to the link line; sketches may then include the vendor headers directly.
+generic.menu.cw_spl.off=Disabled (register core, default)
+generic.menu.cw_spl.off.build.cw_spl=0
+generic.menu.cw_spl.off.build.spl_prefix={build.spl_noop}
+generic.menu.cw_spl.off.build.spl_ar_prefix={build.spl_noop}
+generic.menu.cw_spl.off.build.spl_archive=
+generic.menu.cw_spl.on=Enabled
+generic.menu.cw_spl.on.build.cw_spl=1
+generic.menu.cw_spl.on.build.spl_prefix={compiler.path}{compiler.c.cmd} {compiler.c.flags} {compiler.define} {compiler.includes}
+generic.menu.cw_spl.on.build.spl_ar_prefix="{compiler.path}{compiler.ar.cmd}" {compiler.ar.flags}
+generic.menu.cw_spl.on.build.spl_archive="{build.path}/libspl.a"
+
+# ---------------------------------------------------------------
+menu.printf=printf / scanf (picolibc)
+
+# picolibc 的 printf/scanf 自带浮点支持，无需链接选项；此菜单只决定
+# 是否把 Serial.read() 接到 scanf()（增加 read() 系统调用）。
+generic.menu.printf.pf=Printf only
+generic.menu.printf.pf.build.printf_define=
+generic.menu.printf.pfs=Printf + Scanf
+generic.menu.printf.pfs.build.printf_define=-DARDUINO_SCANF
+
+# ---------------------------------------------------------------
+menu.iolvl=printf/scanf float support
+
+# picolibc ships several implementations of the printf and scanf families.
+# Three are offered here:
+#   i = integer only (smallest), l = long long but no float,
+#   d = double (full C, picolibc's own default).
+# Every member of both families funnels through vfprintf / vfscanf;
+# cores/arduino/stdio_variant.cpp provides those two as tail calls to the
+# selected implementation (see the note there on why LLD rules out GCC's
+# --defsym approach).
+# The matching -D_PICOLIBC_PRINTF/_PICOLIBC_SCANF tell the headers what the
+# selected variant can do (format checking, _HAS_IO_* capability macros).
+# In the i and l variants a %f conversion prints the visible marker
+# "*float*" instead of a number.  (picolibc's fourth variant, "float only",
+# is deliberately not offered: plain printf("%f", 1.5f) silently prints
+# wrong values there because float arguments are promoted to double.)
+# Serial.print(float) is NOT affected by this menu: Arduino's Print class
+# converts floats itself.  It only matters for printf/scanf in sketches.
+generic.menu.iolvl.i=Integer only (smallest)
+generic.menu.iolvl.i.build.io_define=-D_PICOLIBC_PRINTF='i' -D_PICOLIBC_SCANF='i'
+generic.menu.iolvl.i.build.io_impl=-DCW_PRINTF_IMPL=__i_vfprintf -DCW_SCANF_IMPL=__i_vfscanf
+generic.menu.iolvl.l=Long long, no float
+generic.menu.iolvl.l.build.io_define=-D_PICOLIBC_PRINTF='l' -D_PICOLIBC_SCANF='l'
+generic.menu.iolvl.l.build.io_impl=-DCW_PRINTF_IMPL=__l_vfprintf -DCW_SCANF_IMPL=__l_vfscanf
+generic.menu.iolvl.d=Double (full)
+generic.menu.iolvl.d.build.io_define=-D_PICOLIBC_PRINTF='d' -D_PICOLIBC_SCANF='d'
+generic.menu.iolvl.d.build.io_impl=
+
+# ---------------------------------------------------------------
+# 烧录器请用 IDE 底部"编程器"菜单选择（见 programmers.txt）：
+#   DAPLink (CMSIS-DAP)  = 默认      Segger J-Link = 备选
+# 两者都走 xPack OpenOCD。
+
+# ---------------------------------------------------------------
+menu.swd=SWD Clock
+
+generic.menu.swd.10m=10 MHz
+generic.menu.swd.10m.upload.speed=10000
+generic.menu.swd.1m=1 MHz
+generic.menu.swd.1m.upload.speed=1000
+generic.menu.swd.2m=2 MHz
+generic.menu.swd.2m.upload.speed=2000
+generic.menu.swd.4m=4 MHz
+generic.menu.swd.4m.upload.speed=4000
+generic.menu.swd.6m=6 MHz
+generic.menu.swd.6m.upload.speed=6000
+generic.menu.swd.8m=8 MHz
+generic.menu.swd.8m.upload.speed=8000
+generic.menu.swd.20m=20 MHz
+generic.menu.swd.20m.upload.speed=20000

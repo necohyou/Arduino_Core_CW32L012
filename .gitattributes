@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.zip binary
+*.FLM binary
+*.bin binary
+*.elf binary
+*.o binary
+*.a binary

@@ -1,0 +1,18 @@
+# Syntax colouring map for Watchdog
+
+#######################################
+# Datatypes (KEYWORD1)
+#######################################
+WatchdogClass		KEYWORD1
+Watchdog		KEYWORD1
+
+#######################################
+# Methods and Functions (KEYWORD2)
+#######################################
+begin		KEYWORD2
+feed		KEYWORD2
+kick		KEYWORD2
+stop		KEYWORD2
+enabled		KEYWORD2
+causedReset		KEYWORD2
+timeoutMs		KEYWORD2

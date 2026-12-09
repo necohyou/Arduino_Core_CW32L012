@@ -1,0 +1,16 @@
+# Syntax colouring map for CRC
+
+#######################################
+# Datatypes (KEYWORD1)
+#######################################
+CRCClass		KEYWORD1
+CRC		KEYWORD1
+
+#######################################
+# Methods and Functions (KEYWORD2)
+#######################################
+begin		KEYWORD2
+crc16		KEYWORD2
+start		KEYWORD2
+update		KEYWORD2
+value		KEYWORD2

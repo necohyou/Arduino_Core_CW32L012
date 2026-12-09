@@ -1,0 +1,106 @@
+{
+  "packages": [
+    {
+      "name": "WHXY",
+      "maintainer": "necohyou",
+      "websiteURL": "https://github.com/necohyou/Arduino_Core_CW32L012",
+      "email": "lovingxiaobing@qq.com",
+      "help": {
+        "online": "https://github.com/necohyou/Arduino_Core_CW32L012"
+      },
+      "platforms": [
+        {
+          "name": "WHXY CW32L012 Boards",
+          "architecture": "CW32L012",
+          "version": "0.0.1",
+          "category": "Contributed",
+          "url": "https://raw.githubusercontent.com/necohyou/Arduino_Core_CW32L012/main/dist/WHXY-CW32L012-0.0.1.zip",
+          "archiveFileName": "WHXY-CW32L012-0.0.1.zip",
+          "checksum": "SHA-256:a9838018e4d56e1c7923efd91da46fb1f38975b14f24d3d09de93412ec83baf7",
+          "size": "2093852",
+          "boards": [
+            {
+              "name": "CW32L012 Generic Board (CW32L012x8)"
+            }
+          ],
+          "toolsDependencies": [
+            {
+              "packager": "WHXY",
+              "name": "ATfE",
+              "version": "23.1.0"
+            },
+            {
+              "packager": "WHXY",
+              "name": "xpack-openocd",
+              "version": "0.12.0-7"
+            },
+            {
+              "packager": "WHXY",
+              "name": "SEGGER.RTT",
+              "version": "8.58.0"
+            },
+            {
+              "packager": "WHXY",
+              "name": "ARM.CMSIS",
+              "version": "6.4.0"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "name": "ATfE",
+          "version": "23.1.0",
+          "systems": [
+            {
+              "host": "x86_64-mingw32",
+              "checksum": "SHA-256:f1aec4fd8ae5c74186c00f620a8c1eea9d03d4d51db2eba5bcd4e707b4c19fe7",
+              "size": "696697233",
+              "archiveFileName": "ATfE-23.1.0-Windows-x86_64.zip",
+              "url": "https://github.com/arm/arm-toolchain/releases/download/release-23.1.0-ATfE/ATfE-23.1.0-Windows-x86_64.zip"
+            }
+          ]
+        },
+        {
+          "name": "xpack-openocd",
+          "version": "0.12.0-7",
+          "systems": [
+            {
+              "host": "x86_64-mingw32",
+              "checksum": "SHA-256:6bfd3c97135aafef8affc9af1acf34fd0e2b9ca26044506f6abd7f95b7630052",
+              "size": "3225998",
+              "archiveFileName": "xpack-openocd-0.12.0-7-win32-x64.zip",
+              "url": "https://github.com/xpack-dev-tools/openocd-xpack/releases/download/v0.12.0-7/xpack-openocd-0.12.0-7-win32-x64.zip"
+            }
+          ]
+        },
+        {
+          "name": "SEGGER.RTT",
+          "version": "8.58.0",
+          "systems": [
+            {
+              "host": "all",
+              "checksum": "SHA-256:b380f38a798de6188ac56237f375ed51aa43a8dd5b9b58df1e5888e80fdbe24c",
+              "size": "41342",
+              "archiveFileName": "RTT-8.58.0.zip",
+              "url": "https://github.com/SEGGERMicro/RTT/archive/refs/tags/V8.58.0.zip"
+            }
+          ]
+        },
+        {
+          "name": "ARM.CMSIS",
+          "version": "6.4.0",
+          "systems": [
+            {
+              "host": "all",
+              "checksum": "SHA-256:0c6d6298235184a7ef19e758f1ad764ec2fc14252716cfb24206e10edccd2de8",
+              "size": "9656388",
+              "archiveFileName": "CMSIS_6-6.4.0.zip",
+              "url": "https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.4.0.zip"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

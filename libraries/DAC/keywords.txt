@@ -1,0 +1,22 @@
+# Syntax colouring map for DAC
+
+#######################################
+# Datatypes (KEYWORD1)
+#######################################
+DACClass		KEYWORD1
+DAC		KEYWORD1
+
+#######################################
+# Methods and Functions (KEYWORD2)
+#######################################
+begin		KEYWORD2
+end		KEYWORD2
+write		KEYWORD2
+read		KEYWORD2
+channelOf		KEYWORD2
+
+#######################################
+# Constants (LITERAL1)
+#######################################
+DAC_OUT1		LITERAL1
+DAC_OUT2		LITERAL1

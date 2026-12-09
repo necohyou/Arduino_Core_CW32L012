@@ -1,0 +1,28 @@
+# Syntax colouring map for Math
+
+#######################################
+# Datatypes (KEYWORD1)
+#######################################
+MathClass		KEYWORD1
+Math		KEYWORD1
+
+#######################################
+# Methods and Functions (KEYWORD2)
+#######################################
+sin		KEYWORD2
+cos		KEYWORD2
+tan		KEYWORD2
+asin		KEYWORD2
+acos		KEYWORD2
+atan		KEYWORD2
+atan2		KEYWORD2
+sinh		KEYWORD2
+cosh		KEYWORD2
+tanh		KEYWORD2
+atanh		KEYWORD2
+exp		KEYWORD2
+log		KEYWORD2
+log10		KEYWORD2
+pow		KEYWORD2
+sqrt		KEYWORD2
+hypot		KEYWORD2

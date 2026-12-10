@@ -178,6 +178,19 @@ tools.openocd.program.params.verbose=-d2
 tools.openocd.program.params.quiet=
 tools.openocd.program.pattern={tools.openocd.upload.pattern}
 
+# Default Upload recipe: same OpenOCD run, but the probe is chosen at run time.
+# The on-board DAPLink is tried first; when no CMSIS-DAP device is present the
+# identical command is replayed against interface/jlink.cfg, so a board wired
+# to a Segger probe flashes from the plain Upload button as well.
+tools.openocd-auto.cmd={runtime.platform.path}/mcu/target/openocd_upload.cmd
+tools.openocd-auto.upload.params.verbose=
+tools.openocd-auto.upload.params.quiet=
+tools.openocd-auto.upload.pattern="{tools.openocd-auto.cmd}" -ocd "{whxy.tools.path}/xpack-openocd/0.12.0-7/bin/openocd.exe" -scripts "{whxy.tools.path}/xpack-openocd/0.12.0-7/openocd/scripts" -cfg "{runtime.platform.path}/mcu/target/openocd_cw32.cfg" -speed {upload.speed} -elf "{build.path}\{build.project_name}.elf"
+
+tools.openocd-auto.program.params.verbose=
+tools.openocd-auto.program.params.quiet=
+tools.openocd-auto.program.pattern={tools.openocd-auto.upload.pattern}
+
 # External CMSIS-DAP probes through "Upload Using Programmer": leave the
 # backend at auto so CMSIS-DAP v2 (USB bulk) probes are also accepted.
 tools.openocd-cmsis-dap.cmd={tools.openocd.cmd}

@@ -12,7 +12,7 @@ generic.build.f_cpu=24000000L
 generic.build.cw_rtc=RTC_LSI
 generic.build.ldscript=CW32L012x8_FLASH.ld
 generic.build.extra_flags=-DARDUINO_CW32L012_GENERIC
-generic.upload.tool=openocd
+generic.upload.tool=openocd-auto
 generic.upload.protocol=swd
 generic.upload.maximum_size=65024
 generic.upload.maximum_data_size=8192
@@ -30,16 +30,6 @@ generic.build.io_impl=-DCW_PRINTF_IMPL=__i_vfprintf -DCW_SCANF_IMPL=__i_vfscanf
 
 # ---------------------------------------------------------------
 menu.clock=HSI Frequency
-
-# Which probe the plain Upload button talks to.  The first entry is the
-# default, so a bare board keeps using its on-board DAPLink; pick J-Link here
-# when the board is wired to a Segger probe instead of switching to
-# "Upload Using Programmer" every time.
-menu.probe=Debug probe
-generic.menu.probe.daplink=DAPLink (CMSIS-DAP)
-generic.menu.probe.daplink.upload.tool=openocd
-generic.menu.probe.jlink=Segger J-Link
-generic.menu.probe.jlink.upload.tool=openocd-jlink
 
 # 菜单第一项即默认项（Arduino 规则），所以 24 MHz 必须排首位
 # 选型依据见 extras/clock_uart_matrix.md §6.4：分频链越短越准，

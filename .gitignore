@@ -19,3 +19,7 @@ doc/
 # Temporary package files
 dist/*.tmp
 dist/*.partial
+
+# Stress-test run output
+tests/stress/results/
+tests/stress/build/

@@ -47,12 +47,14 @@ you must reflash the other.
 | Bus | Bytes per round | Engine |
 |---|---|---|
 | UART1 | 128 | RX DMA + TX DMA (CH1/CH2) at 115200…460800 baud |
-| SPI1 | 1024 | RX DMA + TX DMA (CH3/CH4) at `min(F_CPU/4, 6 MHz)` |
+| SPI1 | 1024 | RX DMA + TX DMA (CH3/CH4) at `min(F_CPU/4, 4 MHz)` |
 | I2C1 | 64 write + 64 read | LPI2C master clocked by the CPU at 100 kHz |
 
-SPI is capped at 6 MHz because the PIO mirror adds ~24 ns of latency; the
-I2C transaction (128 bytes at 100 kHz ≈ 13 ms) is the slowest link and
-therefore paces the round.  UART and SPI are sized so their DMA transfers
+SPI is capped at 4 MHz: the PIO mirror itself would allow 6 MHz, but at 6 MHz
+the I2C leg starts losing transactions on this wiring (no external pull-ups,
+long jumpers).  4 MHz keeps a 1024-byte frame on the wire for 2 ms of the
+13 ms round.  The I2C transaction (128 bytes at 100 kHz) is the slowest link
+and therefore paces the round; UART and SPI are sized so their DMA transfers
 are still in flight while the CPU clocks I2C.
 
 ## Concurrency, not phase switching
@@ -67,9 +69,10 @@ round the firmware:
 The UART and SPI DMA engines keep moving bytes while the CPU is clocking
 I2C.  The `concurrent=` counter in `STAT` / `STRESS_DONE` is incremented
 only when the UART and SPI DMA counters both went down while the I2C
-transaction was in progress.  A run is `PASS` only if
-`concurrent == rounds`, so a result cannot silently fall back to
-sequential polling.
+transaction was in progress.  A run is `PASS` only if at least 99.5 % of the
+rounds were concurrent (a handful can miss the check when a DMA transfer
+finishes a few microseconds early; a sequential implementation scores 0), so a
+result cannot silently fall back to phase switching.
 
 ## I2C error accounting
 

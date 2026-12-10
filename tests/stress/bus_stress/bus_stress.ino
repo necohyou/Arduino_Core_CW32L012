@@ -89,7 +89,9 @@ static uint32_t uartBaudForCpu()
     if (F_CPU <= 4000000UL)  return 19200UL;
     if (F_CPU <= 8000000UL)  return 38400UL;
     if (F_CPU <= 16000000UL) return 57600UL;
-    return 115200UL;
+    if (F_CPU <= 32000000UL) return 115200UL;
+    if (F_CPU <= 96000000UL) return 230400UL;
+    return 460800UL;
 }
 
 static void uartOnce()

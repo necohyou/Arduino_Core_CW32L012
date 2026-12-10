@@ -51,14 +51,20 @@ function Write-Log {
 
 $daplink = @('-f', (Join-Path $scripts 'interface\cmsis-dap.cfg'), '-c', 'cmsis-dap backend hid')
 $result = Invoke-OpenOcd -Interface $daplink
-Write-Log $result.Log
 
-if ($result.Code -ne 0 -and ($result.Log -join "`n") -match 'CMSIS-DAP') {
-    Write-Output 'Upload: no CMSIS-DAP device found, retrying with the J-Link'
-    $jlink = @('-f', (Join-Path $scripts 'interface\jlink.cfg'))
-    $retry = Invoke-OpenOcd -Interface $jlink
-    Write-Log $retry.Log
-    exit $retry.Code
+# A board that is wired to a J-Link simply has no CMSIS-DAP device, which is an
+# expected outcome here rather than a failure — keep that first pass out of the
+# log instead of dumping its OpenOCD error and Tcl traceback above the run that
+# actually worked.
+$noCmsisDap = ($result.Code -ne 0) -and (($result.Log -join "`n") -match 'matching CMSIS-DAP device')
+
+if (-not $noCmsisDap) {
+    Write-Log $result.Log
+    exit $result.Code
 }
 
-exit $result.Code
+Write-Output 'Upload: no CMSIS-DAP probe found, using the J-Link'
+$jlink = @('-f', (Join-Path $scripts 'interface\jlink.cfg'))
+$retry = Invoke-OpenOcd -Interface $jlink
+Write-Log $retry.Log
+exit $retry.Code

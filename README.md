@@ -148,9 +148,11 @@ runs a verify pass.
 Which probe the plain **Upload** button uses is decided at run time: the
 recipe tries the on-board DAPLink first and, when OpenOCD reports that no
 CMSIS-DAP device exists, replays the identical command against the J-Link
-interface. A board wired to either probe therefore uploads without touching
-the Tools menu. To pin one explicitly, use **Upload Using Programmer** with
-`cmsis-dap` or `jlink` from `programmers.txt`:
+interface. That first pass is silent — a board with only a J-Link prints one
+`Upload: no CMSIS-DAP probe found` line and then the run that worked, so a
+successful upload never shows an OpenOCD error block. A board wired to either
+probe uploads without touching the Tools menu. To pin one explicitly, use
+**Upload Using Programmer** with `cmsis-dap` or `jlink` from `programmers.txt`:
 
 ```powershell
 arduino-cli upload -p COM13 --fqbn WHXY:CW32L012:generic --build-path path\to\build

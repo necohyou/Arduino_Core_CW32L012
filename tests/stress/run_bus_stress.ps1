@@ -189,13 +189,18 @@ function Invoke-OneFrequency {
         UartBytes   = 0
         SpiBytes    = 0
         I2cBytes    = 0
+        UartBps     = 0.0
+        SpiBps      = 0.0
+        I2cBps      = 0.0
+        ConcurrentRounds = 0
+        ConcurrentPct    = 0.0
         Errors      = 0
         FirstError  = ''
         Note        = ''
     }
 
     Write-Step ''
-    Write-Step ("[{0}/{1}] {2} ({3} Hz) — {4}-minute mixed bus stress" -f $Order, $Total, $Label, $Hz, $Minutes)
+    Write-Step ("[{0}/{1}] {2} ({3} Hz) — {4}-minute concurrent UART+SPI+I2C stress" -f $Order, $Total, $Label, $Hz, $Minutes)
 
     Remove-Item -LiteralPath $buildPath -Recurse -Force -ErrorAction SilentlyContinue
 
@@ -303,16 +308,25 @@ function Invoke-OneFrequency {
             }
 
             if ($null -ne $doneLine) {
-                if ($doneLine -match 'cpu=(\d+) seconds=(\d+) rounds=(\d+) uart_bytes=(\d+) spi_bytes=(\d+) i2c_bytes=(\d+) uart_err=(\d+) spi_err=(\d+) i2c_err=(\d+) .*status=(PASS|FAIL)') {
+                if ($doneLine -match 'cpu=(\d+) seconds=(\d+) rounds=(\d+) uart_bytes=(\d+) spi_bytes=(\d+) i2c_bytes=(\d+) uart_err=(\d+) spi_err=(\d+) i2c_err=(\d+) concurrent=(\d+) .*status=(PASS|FAIL)') {
                     $row.Seconds = [int]$Matches[2]
                     $row.Rounds = [int]$Matches[3]
                     $row.UartBytes = [int]$Matches[4]
                     $row.SpiBytes = [int]$Matches[5]
                     $row.I2cBytes = [int]$Matches[6]
                     $row.Errors = [int]$Matches[7] + [int]$Matches[8] + [int]$Matches[9]
-                    $row.Status = $Matches[10]
+                    $row.ConcurrentRounds = [int]$Matches[10]
+                    $row.Status = $Matches[11]
+                    if ($row.Rounds -gt 0) {
+                        $row.ConcurrentPct = [math]::Round(100.0 * $row.ConcurrentRounds / $row.Rounds, 1)
+                    }
+                    if ($row.Seconds -gt 0) {
+                        $row.UartBps = [math]::Round($row.UartBytes / $row.Seconds, 1)
+                        $row.SpiBps  = [math]::Round($row.SpiBytes  / $row.Seconds, 1)
+                        $row.I2cBps  = [math]::Round($row.I2cBytes  / $row.Seconds, 1)
+                    }
                     if ($row.Status -ne 'PASS') {
-                        $row.Note = "uart_err=$($Matches[7]) spi_err=$($Matches[8]) i2c_err=$($Matches[9])"
+                        $row.Note = "uart_err=$($Matches[7]) spi_err=$($Matches[8]) i2c_err=$($Matches[9]) concurrent=$($row.ConcurrentRounds)/$($row.Rounds)"
                     }
                 }
                 else {
@@ -420,9 +434,11 @@ try {
                 $exitCode = 1
             }
 
-            Write-Step ("  => {0}: compile={1} upload={2} status={3} rounds={4} bytes={5}/{6}/{7} errors={8}" -f `
+            Write-Step ("  => {0}: compile={1} upload={2} status={3} rounds={4} bytes={5}/{6}/{7} bps={8}/{9}/{10} concurrent={11}/{12} errors={13}" -f `
                 $f.Id, $row.Compile, $row.Upload, $row.Status, $row.Rounds,
-                $row.UartBytes, $row.SpiBytes, $row.I2cBytes, $row.Errors)
+                $row.UartBytes, $row.SpiBytes, $row.I2cBytes,
+                $row.UartBps, $row.SpiBps, $row.I2cBps,
+                $row.ConcurrentRounds, $row.Rounds, $row.Errors)
         }
     }
 }
@@ -434,10 +450,10 @@ finally {
 
 if ($rows.Count -gt 0) {
     $rows | Export-Csv -LiteralPath $SummaryCsv -NoTypeInformation -Encoding utf8
-    $rows | Format-Table Order, Id, Label, Hz, Compile, Upload, Status, Seconds, Rounds, UartBytes, SpiBytes, I2cBytes, Errors, Note -AutoSize |
-        Out-String -Width 300 | Set-Content -LiteralPath $SummaryTxt -Encoding utf8
-    $rows | Format-Table Order, Id, Label, Compile, Upload, Status, Rounds, UartBytes, SpiBytes, I2cBytes, Errors -AutoSize |
-        Out-String -Width 260 | Write-Host
+    $rows | Format-Table Order, Id, Label, Hz, Compile, Upload, Status, Seconds, Rounds, UartBytes, SpiBytes, I2cBytes, UartBps, SpiBps, I2cBps, ConcurrentPct, Errors, Note -AutoSize |
+        Out-String -Width 400 | Set-Content -LiteralPath $SummaryTxt -Encoding utf8
+    $rows | Format-Table Order, Id, Label, Compile, Upload, Status, Rounds, UartBytes, SpiBytes, I2cBytes, UartBps, SpiBps, I2cBps, ConcurrentPct, Errors -AutoSize |
+        Out-String -Width 400 | Write-Host
 }
 else {
     Set-Content -LiteralPath $SummaryTxt -Value 'No frequency completed.' -Encoding utf8

@@ -92,17 +92,37 @@ function Read-LinesUntil {
 }
 
 function Open-SerialPort {
-    param([string]$Name)
+    param([string]$Name, [bool]$Dtr = $true)
 
     $port = [System.IO.Ports.SerialPort]::new($Name, 9600, 'None', 8, 'One')
     $port.ReadTimeout = 500
     $port.WriteTimeout = 1000
     $port.NewLine = "`n"
-    $port.DtrEnable = $true
+    $port.DtrEnable = $Dtr
     $port.RtsEnable = $false
     $port.Open()
     $port.DiscardInBuffer()
     return $port
+}
+
+# The DAPLink VCP can stop delivering bytes mid-run while the target keeps
+# running happily (seen at t=1320 s of a 30-minute run: the peer log proved the
+# firmware was still clocking I2C at the usual rate).  Reopening the port is
+# enough to get the stream back, and the firmware re-prints its state on 'R'.
+function Reset-SerialPort {
+    param(
+        [System.IO.Ports.SerialPort]$Port,
+        [string]$Name
+    )
+
+    if ($null -ne $Port) {
+        try { if ($Port.IsOpen) { $Port.Close() } } catch { }
+        try { $Port.Dispose() } catch { }
+    }
+    Start-Sleep -Milliseconds 300
+    # No DTR here: toggling it mid-run could reset the target over the
+    # DAPLink and throw away the run we are trying to rescue.
+    return (Open-SerialPort $Name -Dtr $false)
 }
 
 function Invoke-WireCheck {
@@ -233,6 +253,7 @@ function Invoke-OneFrequency {
     }
 
     $doneLine = $null
+    $lastStat = $null
     $allLines = [System.Collections.Generic.List[string]]::new()
     try {
         $port.DiscardInBuffer()
@@ -267,6 +288,7 @@ function Invoke-OneFrequency {
             $deadline = $runStart.AddSeconds($Minutes * 60)
             $stopSent = $false
             $stopTime = $null
+            $lastData = Get-Date
 
             while ($true) {
                 $line = $null
@@ -276,19 +298,37 @@ function Invoke-OneFrequency {
                 catch [TimeoutException] {
                 }
                 catch [System.IO.IOException] {
-                    $row.Note = 'serial I/O error during run'
-                    break
+                    $line = $null
                 }
 
                 if ($null -ne $line -and $line.Length -gt 0) {
+                    $lastData = Get-Date
                     $allLines.Add($line)
                     Add-Content -LiteralPath $logPath -Value $line
+                    if ($line -match '^STAT') {
+                        $lastStat = $line
+                    }
                     if ($line -match '^STAT|^ERR|^STRESS_') {
                         Write-Step $line
                     }
                     if ($line -match '^STRESS_DONE') {
                         $doneLine = $line
                         break
+                    }
+                }
+                else {
+                    # watchdog: reopen the bridge and ask the firmware to replay
+                    # its counters instead of losing the rest of the run
+                    if (((Get-Date) - $lastData).TotalSeconds -ge 70) {
+                        Write-Step 'serial quiet for 70 s - reopening port'
+                        $port = Reset-SerialPort $port $SerialPort
+                        $lastData = Get-Date
+                        try {
+                            $port.WriteLine('R')
+                        }
+                        catch {
+                        }
+                        $lastData = Get-Date
                     }
                 }
 
@@ -303,8 +343,31 @@ function Invoke-OneFrequency {
                     $stopTime = $now
                     Write-Step 'host STOP sent at run boundary'
                 }
-                if ($stopSent -and $null -ne $stopTime -and $now -ge $stopTime.AddSeconds(15)) {
-                    $row.Note = 'no STRESS_DONE after STOP'
+                if ($stopSent -and $now -ge $stopTime.AddSeconds(20)) {
+                    Write-Step 'no STRESS_DONE yet - reopening port and asking for replay'
+                    $port = Reset-SerialPort $port $SerialPort
+                    try {
+                        $port.WriteLine('R')
+                    }
+                    catch {
+                    }
+                    $replay = Read-LinesUntil $port 'STRESS_DONE' 15
+                    foreach ($rl in $replay) {
+                        $allLines.Add($rl)
+                        Add-Content -LiteralPath $logPath -Value $rl
+                        if ($rl -match '^STAT') {
+                            $lastStat = $rl
+                        }
+                        if ($rl -match '^STAT|^ERR|^STRESS_') {
+                            Write-Step $rl
+                        }
+                        if ($rl -match '^STRESS_DONE') {
+                            $doneLine = $rl
+                        }
+                    }
+                    if ($null -eq $doneLine) {
+                        $row.Note = 'no STRESS_DONE after STOP'
+                    }
                     break
                 }
             }
@@ -335,6 +398,35 @@ function Invoke-OneFrequency {
                 else {
                     $row.Status = 'FAIL'
                     $row.Note = 'STRESS_DONE format not parsed'
+                }
+            }
+            elseif ($null -ne $lastStat) {
+                # the bridge dropped before STRESS_DONE: keep the throughput
+                # numbers of the last STAT instead of throwing the run away
+                if ($lastStat -match 'cpu=(\d+) t=(\d+) rounds=(\d+) uart_bytes=(\d+) spi_bytes=(\d+) i2c_bytes=(\d+) uart_err=(\d+) spi_err=(\d+) i2c_err=(\d+) i2c_soft=(\d+) concurrent=(\d+)') {
+                    $row.Seconds = [int]$Matches[2]
+                    $row.Rounds = [int]$Matches[3]
+                    $row.UartBytes = [int]$Matches[4]
+                    $row.SpiBytes = [int]$Matches[5]
+                    $row.I2cBytes = [int]$Matches[6]
+                    $row.Errors = [int]$Matches[7] + [int]$Matches[8] + [int]$Matches[9]
+                    $row.I2cSoft = [int]$Matches[10]
+                    $row.ConcurrentRounds = [int]$Matches[11]
+                    $row.Status = 'PARTIAL'
+                    if ($row.Rounds -gt 0) {
+                        $row.ConcurrentPct = [math]::Round(100.0 * $row.ConcurrentRounds / $row.Rounds, 1)
+                    }
+                    if ($row.Seconds -gt 0) {
+                        $row.UartBps = [math]::Round($row.UartBytes / $row.Seconds, 1)
+                        $row.SpiBps  = [math]::Round($row.SpiBytes  / $row.Seconds, 1)
+                        $row.I2cBps  = [math]::Round($row.I2cBytes  / $row.Seconds, 1)
+                    }
+                    if ($row.Note.Length -eq 0) {
+                        $row.Note = "partial: last STAT at t=$($row.Seconds)s"
+                    }
+                }
+                else {
+                    $row.Status = 'TIMEOUT'
                 }
             }
             elseif ($row.Status -ne 'NO_ACK') {

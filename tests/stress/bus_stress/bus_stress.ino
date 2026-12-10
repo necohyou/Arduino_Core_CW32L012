@@ -82,6 +82,12 @@ static uint32_t g_concurrentRounds;
 
 static bool     g_running;
 static bool     g_stop;
+/* After finish() the DONE line is replayed a few times and on demand ('R'),
+   because the DAPLink VCP can drop the stream at any moment. */
+static bool     g_finished;
+static uint32_t g_lastDoneMs;
+static uint32_t g_doneRepeats;
+static uint32_t g_finalSeconds;
 static uint32_t g_startMs;
 static uint32_t g_durationMs;
 static uint32_t g_lastLogMs;
@@ -442,11 +448,11 @@ static void printStatus()
     Serial.println();
 }
 
-static void finish()
+static void printDone()
 {
-    g_running = false;
-
-    uint32_t elapsed = (millis() - g_startMs) / 1000UL;
+    /* A replayed DONE must report the run length at finish time, not the time
+       that has passed while the host was catching up. */
+    uint32_t elapsed = g_finalSeconds;
     bool pass = (g_uartErrors == 0) && (g_spiErrors == 0) &&
                 (g_i2cErrors == 0) && (g_round > 0) &&
                 (g_uartBytes > 0) && (g_spiBytes > 0) && (g_i2cBytes > 0) &&
@@ -471,6 +477,16 @@ static void finish()
     printU32(" first_i2c_soft", g_firstI2cSoft);
     Serial.print(" status=");
     Serial.println(pass ? "PASS" : "FAIL");
+}
+
+static void finish()
+{
+    g_running = false;
+    g_finished = true;
+    g_finalSeconds = (millis() - g_startMs) / 1000UL;
+    g_lastDoneMs = millis();
+    g_doneRepeats = 0;
+    printDone();
 
     while (Serial.available()) {
         (void)Serial.read();
@@ -483,6 +499,13 @@ static void pollHost()
         char c = (char)Serial.read();
         if (c == 'S' || c == 's' || c == 'X' || c == 'x') {
             g_stop = true;
+        } else if (c == 'R' || c == 'r') {
+            /* replay: the host lost the stream and wants the counters again */
+            if (g_finished) {
+                printDone();
+            } else {
+                printStatus();
+            }
         }
     }
 }
@@ -600,6 +623,15 @@ void setup()
 void loop()
 {
     if (!g_running) {
+        if (g_finished) {
+            pollHost();
+            uint32_t idle = millis();
+            if (g_doneRepeats < 24u && (uint32_t)(idle - g_lastDoneMs) >= 5000UL) {
+                g_lastDoneMs = idle;
+                g_doneRepeats++;
+                printDone();
+            }
+        }
         return;
     }
 

@@ -1,95 +1,190 @@
 /*
-  wire_check.ino — verify the loopback jumpers used by bus_stress.
+  wire_check.ino — fast connectivity check for the RP2040 peer bench.
 
-  Expected wiring:
-    UART1  PA02 (TX)   <-> PA03 (RX)
-    SPI1   PA07 (MOSI) <-> PA06 (MISO)
-    I2C1   PB06 (SCL)  <-> PB10 (SCL)
-    I2C1   PB07 (SDA)  <-> PB11 (SDA)
+  The old version drove one pin high/low and read the partner pin back,
+  which only works when two CW32 pins are jumpered together.  On the RP2040
+  bench the SPI and I2C pins go to the RP2040, so the only meaningful check
+  is a real transfer:
 
-  This sketch drives one side high/low and reads the other side.  A real
-  jumper reads high when driven high and low when driven low.  An open pin
-  stays high with the pull-up, and a pin shorted low stays low in both
-  phases; both cases are reported as FAIL.
+    UART1  PA02 <-> PA03                8-byte loopback
+    SPI1   PA07 -> GP07, GP06 -> PA06   8-byte mirror, expect RX == TX
+    I2C1   PB06/PB07 -> GP20/GP21       64-byte write, read back ^ 0xA5
 
-  Output is 9600 8N1 on the DAPLink VCP (UART3, COM7).
+  Output keeps the original tokens so run_bus_stress.ps1 can gate on it:
+
+    WIRE_CHECK_BEGIN
+    PAIR UART1 PA2-PA3 LINKED|FAIL
+    PAIR SPI1 PA7-PA6 LINKED|FAIL
+    PAIR I2C PB6-PB7 LINKED|FAIL
+    WIRE_CHECK_RESULT PASS|FAIL
+    WIRE_CHECK_END
+
+  This runs once; it is a continuity check, not a stress test.
 */
 
 #include <Arduino.h>
+#include <SPI.h>
+#include <Wire.h>
 
-struct Pair {
-    const char *name;
-    uint8_t a;
-    uint8_t b;
-};
+static const uint8_t kSpiLen = 8;
+static const uint8_t kI2cLen = 64;
+static const uint8_t kI2cAddress = 0x42;
 
-static const Pair kPairs[] = {
-    {"UART1 PA2-PA3",  PA2, PA3},
-    {"SPI1 PA7-PA6",   PA7, PA6},
-    {"I2C SCL PB6-PB10", PB6, PB10},
-    {"I2C SDA PB7-PB11", PB7, PB11},
-};
-
-static bool linked(uint8_t a, uint8_t b)
+static bool checkUart()
 {
-    pinMode(b, INPUT);
-    pinMode(a, OUTPUT);
-    digitalWrite(a, HIGH);
-    delay(5);
-    bool highFloat = digitalRead(b) == HIGH;
+    const uint8_t tx[8] = {0xA5, 0x5A, 0x01, 0x80, 0xFF, 0x00, 0x3C, 0xC3};
+    uint8_t rx[8] = {0};
 
-    pinMode(b, INPUT_PULLUP);
-    delay(5);
-    bool highPull = digitalRead(b) == HIGH;
+    Serial1.setPins(PA3, PA2);
+    Serial1.begin(115200);
+    delay(20);
 
-    digitalWrite(a, LOW);
-    delay(5);
-    bool lowFloat = digitalRead(b) == LOW;
+    Serial1.write(tx, sizeof(tx));
+    Serial1.flush();
 
-    pinMode(b, INPUT_PULLUP);
-    delay(5);
-    bool lowPull = digitalRead(b) == LOW;
+    uint32_t t0 = millis();
+    uint8_t got = 0;
+    while (got < sizeof(rx) && (uint32_t)(millis() - t0) < 200UL) {
+        if (Serial1.available()) {
+            rx[got++] = (uint8_t)Serial1.read();
+        }
+    }
 
-    pinMode(a, INPUT);
-    pinMode(b, INPUT);
-
-    /* high must follow high, low must follow low; pull-up variants are
-       printed for diagnosis but the driven-high/low pair is the decision. */
-    (void)highPull;
-    (void)lowPull;
-    return highFloat && lowFloat;
+    return got == sizeof(rx) && memcmp(tx, rx, sizeof(tx)) == 0;
 }
 
-void setup()
+static bool checkSpi()
 {
-    Serial.begin(9600);
-    delay(300);
+    uint8_t tx[kSpiLen];
+    uint8_t rx[kSpiLen];
 
-    Serial.println("WIRE_CHECK_READY");
-    while (!Serial.available()) {
-        delay(1);
+    for (uint8_t i = 0; i < kSpiLen; i++) {
+        tx[i] = (uint8_t)(0x11 * (i + 1));
+        rx[i] = 0;
     }
-    while (Serial.available()) {
-        (void)Serial.read();
+
+    SPI.setPins(PA5, PA6, PA7);
+    SPI.begin();
+    SPI.beginTransaction(SPISettings(4000000UL, MSBFIRST, SPI_MODE0));
+
+    pinMode(PA4, OUTPUT);
+    digitalWrite(PA4, LOW);
+    for (uint8_t i = 0; i < kSpiLen; i++) {
+        rx[i] = SPI.transfer(tx[i]);
     }
-    Serial.println("WIRE_CHECK_BEGIN");
-    bool all = true;
-    for (unsigned i = 0; i < sizeof(kPairs) / sizeof(kPairs[0]); i++) {
-        bool ok = linked(kPairs[i].a, kPairs[i].b);
-        Serial.print("PAIR ");
-        Serial.print(kPairs[i].name);
-        Serial.println(ok ? " LINKED" : " FAIL");
-        if (!ok) {
-            all = false;
+    digitalWrite(PA4, HIGH);
+
+    SPI.endTransaction();
+    return memcmp(tx, rx, kSpiLen) == 0;
+}
+
+static bool checkI2c()
+{
+    uint8_t tx[kI2cLen];
+    uint8_t rx[kI2cLen] = {0};
+
+    for (uint8_t i = 0; i < kI2cLen; i++) {
+        tx[i] = (uint8_t)(0xA0 + i);
+    }
+
+    Wire.setPins(PB6, PB7);
+    Wire.begin();
+    Wire.setClock(100000UL);
+    /* The LPI2C engine needs its clock gate and the pins to settle before the
+       first START; without this the first transaction can lose its clocks.
+       The peer is a bit-banged target, so the first couple of transactions
+       after a reset may also land before it has re-synced: give it a few
+       tries instead of failing the whole bench. */
+    delay(10);
+
+    for (uint8_t attempt = 0; attempt < 6; attempt++) {
+        Wire.beginTransmission(kI2cAddress);
+        Wire.write(tx, kI2cLen);
+        uint8_t st = Wire.endTransmission();
+        if (st != 0) {
+            Serial.print("I2C_DBG attempt=");
+            Serial.print(attempt);
+            Serial.print(" wr_status=");
+            Serial.println(st);
+            delay(5);
+            continue;
         }
-        delay(20);
+
+        uint8_t got = Wire.requestFrom((uint8_t)kI2cAddress, (uint8_t)kI2cLen);
+        if (got != kI2cLen) {
+            Serial.print("I2C_DBG attempt=");
+            Serial.print(attempt);
+            Serial.print(" got=");
+            Serial.println(got);
+            while (Wire.available()) {
+                (void)Wire.read();
+            }
+            delay(5);
+            continue;
+        }
+
+        bool ok = true;
+        int bad = -1;
+        for (uint8_t i = 0; i < kI2cLen; i++) {
+            rx[i] = (uint8_t)Wire.read();
+            if (bad < 0 && rx[i] != (uint8_t)(tx[i] ^ 0xA5)) {
+                bad = (int)i;
+                ok = false;
+            }
+        }
+        Serial.print("I2C_DBG attempt=");
+        Serial.print(attempt);
+        Serial.print(" bad=");
+        Serial.print(bad);
+        Serial.print(" head=");
+        for (uint8_t i = 0; i < 4; i++) {
+            Serial.print(rx[i], HEX);
+            Serial.print(' ');
+        }
+        Serial.println();
+        if (ok) {
+            return true;
+        }
+        delay(5);
     }
+    return false;
+}
+
+static void runCheck()
+{
+    Serial.println("WIRE_CHECK_BEGIN");
+
+    bool uartOk = checkUart();
+    Serial.print("PAIR UART1 PA2-PA3 ");
+    Serial.println(uartOk ? "LINKED" : "FAIL");
+
+    bool spiOk = checkSpi();
+    Serial.print("PAIR SPI1 PA7-PA6 ");
+    Serial.println(spiOk ? "LINKED" : "FAIL");
+
+    bool i2cOk = checkI2c();
+    Serial.print("PAIR I2C PB6-PB7 ");
+    Serial.println(i2cOk ? "LINKED" : "FAIL");
+
+    bool all = uartOk && spiOk && i2cOk;
     Serial.print("WIRE_CHECK_RESULT ");
     Serial.println(all ? "PASS" : "FAIL");
     Serial.println("WIRE_CHECK_END");
 }
 
+void setup()
+{
+    Serial.begin(9600);
+    Serial.println("WIRE_CHECK_READY");
+}
+
 void loop()
 {
-    delay(1000);
+    if (Serial.available()) {
+        char c = (char)Serial.read();
+        if (c == 'G' || c == 'g') {
+            runCheck();
+        }
+    }
+    delay(1);
 }

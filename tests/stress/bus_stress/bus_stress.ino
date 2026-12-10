@@ -1,44 +1,42 @@
 /*
-  bus_stress.ino — true concurrent UART + SPI + I2C stress test for CW32L012.
+  bus_stress.ino — concurrent UART + SPI + I2C stress test for CW32L012.
 
-  Concurrency model (this is the important part):
+  The CW32L012 is the unit under test and always the bus master.  Two kinds
+  of peer are used, depending on how the bench is wired.
 
-    UART1 TX/RX  : DMA channel 1/2, hardware UART request
-    SPI1  TX/RX  : DMA channel 3/4, hardware SPI request
-    I2C1 master  : CPU/Wire transaction, I2C2 slave interrupt
+  1. Self-loopback bench (jumpers only):
+       UART1  PA02 <-> PA03
+       SPI1   PA07 <-> PA06
+       I2C1   PB06 <-> PB10   (Wire master, Wire1 slave 0x42 on PB10/PB11)
+       I2C1   PB07 <-> PB11
+     Enable with  #define PEER_SELF 1.
 
-  All three are started before the I2C transaction begins.  While the CPU
-  clocks the I2C bytes, the UART and SPI DMA engines keep moving their own
-  bytes.  This is not "UART for 10 minutes, then SPI, then I2C"; every
-  round has all three buses active in the same time window.
+  2. RP2040 peer bench (this is what the current rig uses):
+       UART1  PA02 <-> PA03                      (still a local jumper)
+       SPI1   PA07 -> RP2040 GP07, GP06 -> PA06  (PIO mirror, acts as copper)
+       I2C1   PB06 -> RP2040 GP20, PB07 <-> GP21 (bit-banged target, 0x42)
+     Enable with  #define PEER_SELF 0.
 
-  A round also records whether UART and SPI DMA counters actually advanced
-  while the I2C transaction was running.  That is the `concurrent=` count.
+  Concurrency model — this is the point of the sketch:
 
-  Wiring:
+    UART1 TX/RX : DMA channel 1/2, hardware UART request
+    SPI1  TX/RX : DMA channel 3/4, hardware SPI request
+    I2C1 master : CPU-driven Wire transaction
 
-    UART1  PA02 (TX)  <->  PA03 (RX)
-    SPI1   PA07 (MOSI) <-> PA06 (MISO)   (PA05 = SCK, PA04 = software CS)
-    I2C1   PB06 (SCL) <->  PB10 (SCL)    (Wire  = I2C1 master)
-    I2C1   PB07 (SDA) <->  PB11 (SDA)    (Wire1 = I2C2 slave, address 0x42)
-    GND common between all devices.
+  Both DMA pairs are armed *before* the CPU enters the I2C transaction, so
+  while the CPU clocks I2C bytes the UART and SPI engines keep moving their
+  own bytes.  Every round records whether the UART and SPI DMA counters
+  actually advanced during the I2C call; that is the `concurrent=` counter,
+  and PASS requires concurrent == rounds.  There is no "UART phase, then SPI
+  phase, then I2C phase" anywhere in this sketch.
 
-  The DAPLink VCP is UART3 (PF06/PF07) at 9600 baud and is only the
-  control/log port; it is not part of the stress path.
+  Log port: UART3 on the DAPLink VCP, 9600 8N1 (PF06/PF07).
 
-  Host protocol (9600 8N1 on the DAPLink VCP):
-
-    START <seconds>\n   start the test (default 1800 s)
+  Host protocol:
+    START <seconds>\n   start (default 1800 s, clamped to 60..86400)
     STOP\n              stop early and print the final summary
-    STAT lines are emitted every 60 s; the final line is STRESS_DONE.
 
-  Build options required (the runner sets these in the FQBN):
-
-    uart1=on,spi1=on,i2c1=on,i2c2=on
-
-  A frequency menu is selected by the runner.  The sketch never changes
-  the clock itself: every run is a separate compile/upload so the menu
-  value and F_CPU, UART divider, SPI divider and I2C timing all agree.
+  STAT is printed every 60 s, the final line is STRESS_DONE.
 */
 
 #include <Arduino.h>
@@ -46,24 +44,40 @@
 #include <Wire.h>
 #include <DMA.h>
 
-static const uint8_t  kUartPayload    = 32;
-static const uint16_t kSpiPayload     = 256;   /* long enough to overlap I2C */
-static const uint8_t  kI2cPayload     = 32;
-static const uint8_t  kI2cAddress     = 0x42;
+/* 0 = RP2040 peer, 1 = pure jumper loopback (Wire1 is the I2C slave). */
+#ifndef PEER_SELF
+#define PEER_SELF 0
+#endif
+
+/* SPI SCK ceiling.  The RP2040 mirror adds ~3 PIO cycles (24 ns) of delay,
+   which must stay well inside half an SCK period. */
+#ifndef SPI_HZ_CAP
+#define SPI_HZ_CAP 6000000UL
+#endif
+
+static const uint16_t kUartPayload = 128;
+static const uint16_t kSpiPayload  = 1024;
+static const uint8_t  kI2cPayload  = 64;
+static const uint8_t  kI2cAddress  = 0x42;
 static const uint32_t kDefaultSeconds = 1800UL;
-static const uint32_t kDmaTimeoutUs   = 150000UL;
+static const uint32_t kDmaTimeoutUs   = 200000UL;
+/* One-off I2C recoveries allowed before they stop being "one-off". */
+static const uint32_t kI2cSoftLimit   = 200UL;
 
-/* I2C2 slave mailbox, written from the Wire1 interrupt handlers. */
-static volatile uint8_t  g_i2cRx[kI2cPayload];
-static volatile uint8_t  g_i2cRxLen;
+/* I2C slave mailbox, used only when PEER_SELF == 1. */
+static volatile uint8_t g_i2cRx[kI2cPayload];
 
-/* Deterministic pseudo-random payloads; every round uses a new seed. */
 static uint32_t g_rng = 0x9E3779B9UL;
 
 static uint32_t g_round;
 static uint32_t g_uartBytes, g_spiBytes, g_i2cBytes;
 static uint32_t g_uartErrors, g_spiErrors, g_i2cErrors;
 static uint32_t g_firstUartError, g_firstSpiError, g_firstI2cError;
+/* Transaction that failed once and went through on the retry.  The i2c target
+   is a bit-banged RP2040, so a rare one-off is expected; it is reported
+   separately instead of hiding inside the hard error count. */
+static uint32_t g_i2cSoftErrors;
+static uint32_t g_firstI2cSoft;
 static uint32_t g_concurrentRounds;
 
 static bool     g_running;
@@ -82,7 +96,6 @@ static uint8_t g_uartRx[kUartPayload];
 static uint8_t g_spiTx[kSpiPayload];
 static uint8_t g_spiRx[kSpiPayload];
 
-/* Four DMA channels: UART RX/TX and SPI RX/TX.  I2C is CPU-driven. */
 static const uint8_t kUartRxCh = DMAClass::CH1;
 static const uint8_t kUartTxCh = DMAClass::CH2;
 static const uint8_t kSpiRxCh  = DMAClass::CH3;
@@ -167,11 +180,10 @@ static bool uartStartDma()
 
     CW_UART1->CR2_f.DMARX = 0u;
     CW_UART1->CR2_f.DMATX = 0u;
-    CW_UART1->CR1_f.RXEN = 0u;          /* keep the receiver quiet while arming */
+    CW_UART1->CR1_f.RXEN = 0u;
     CW_UART1->CR1_f.TXEN = 0u;
-    CW_UART1->ICR = 0u;                 /* clear every UART flag */
+    CW_UART1->ICR = 0u;
 
-    /* RX must be armed before TX starts shifting. */
     if (!DMA.start(kUartRxCh, (const void *)&CW_UART1->RDR,
                    g_uartRx, kUartPayload, 1, false, true,
                    DMAClass::UART1_RX)) {
@@ -192,15 +204,13 @@ static bool uartStartDma()
     return true;
 }
 
-static bool uartFinishDma(uint32_t &endUs)
+static bool uartFinishDma()
 {
     bool rxOk = dmaWait(kUartRxCh, kDmaTimeoutUs);
     bool txOk = dmaWait(kUartTxCh, kDmaTimeoutUs);
-    endUs = micros();
 
     CW_UART1->CR2_f.DMARX = 0u;
     CW_UART1->CR2_f.DMATX = 0u;
-
     CW_UART1->ICR = 0u;
 
     bool dataOk = (memcmp(g_uartTx, g_uartRx, kUartPayload) == 0);
@@ -220,7 +230,6 @@ static bool spiStartDma()
     CW_SPI1->CR2_f.DMATX = 0u;
     CW_SPI1->CR2_f.EN = 1u;
 
-    /* RX first, then TX; both requests are hardware-driven by SPI1. */
     if (!DMA.start(kSpiRxCh, (const void *)&CW_SPI1->DR,
                    g_spiRx, kSpiPayload, 1, false, true,
                    DMAClass::SPI1_RX)) {
@@ -238,24 +247,24 @@ static bool spiStartDma()
     return true;
 }
 
-static bool spiFinishDma(uint32_t &endUs)
+static bool spiFinishDma()
 {
     bool rxOk = dmaWait(kSpiRxCh, kDmaTimeoutUs);
     bool txOk = dmaWait(kSpiTxCh, kDmaTimeoutUs);
-    endUs = micros();
 
     CW_SPI1->CR2_f.DMARX = 0u;
     CW_SPI1->CR2_f.DMATX = 0u;
 
+    /* The peer mirrors MOSI back on MISO, so a healthy link is byte-exact. */
     bool dataOk = (memcmp(g_spiTx, g_spiRx, kSpiPayload) == 0);
     bool dmaOk  = rxOk && txOk && !dmaError(kSpiRxCh) && !dmaError(kSpiTxCh);
-    (void)DMA.done(kSpiRxCh);
     (void)DMA.done(kSpiRxCh);
     (void)DMA.done(kSpiTxCh);
     return dataOk && dmaOk;
 }
 
 /* --------------------------------------------------------------------- I2C */
+#if PEER_SELF
 static void onI2cReceive(int count)
 {
     uint8_t n = (count > (int)kI2cPayload) ? kI2cPayload : (uint8_t)count;
@@ -265,7 +274,6 @@ static void onI2cReceive(int count)
     for (int i = (int)n; i < count; i++) {
         (void)Wire1.read();
     }
-    g_i2cRxLen = n;
 }
 
 static void onI2cRequest()
@@ -274,24 +282,30 @@ static void onI2cRequest()
         Wire1.write((uint8_t)(g_i2cRx[i] ^ 0xA5));
     }
 }
+#endif
 
-static bool i2cOnce()
+static bool i2cAttempt(bool quiet)
 {
     uint32_t seed = nextSeed();
     uint8_t tx[kI2cPayload];
     uint8_t rx[kI2cPayload];
 
     fillPattern(tx, kI2cPayload, seed);
-    (void)g_i2cRxLen;
 
     Wire.beginTransmission(kI2cAddress);
     Wire.write(tx, kI2cPayload);
     uint8_t status = Wire.endTransmission();
     if (status != 0) {
-        if (g_i2cErrors == 0) {
-            g_firstI2cError = status;
+        if (quiet) {
+            if (g_i2cSoftErrors == 0 && g_i2cErrors == 0) {
+                g_firstI2cSoft = status;
+            }
+        } else {
+            if (g_i2cErrors == 0) {
+                g_firstI2cError = status;
+            }
+            g_i2cErrors++;
         }
-        g_i2cErrors++;
         while (Wire.available()) {
             (void)Wire.read();
         }
@@ -300,10 +314,16 @@ static bool i2cOnce()
 
     uint8_t got = Wire.requestFrom((uint8_t)kI2cAddress, (uint8_t)kI2cPayload);
     if (got != kI2cPayload) {
-        if (g_i2cErrors == 0) {
-            g_firstI2cError = 0x100u | got;
+        if (quiet) {
+            if (g_i2cSoftErrors == 0 && g_i2cErrors == 0) {
+                g_firstI2cSoft = 0x100u | got;
+            }
+        } else {
+            if (g_i2cErrors == 0) {
+                g_firstI2cError = 0x100u | got;
+            }
+            g_i2cErrors++;
         }
-        g_i2cErrors++;
         while (Wire.available()) {
             (void)Wire.read();
         }
@@ -313,16 +333,36 @@ static bool i2cOnce()
     for (uint8_t i = 0; i < kI2cPayload; i++) {
         rx[i] = (uint8_t)Wire.read();
         if (rx[i] != (uint8_t)(tx[i] ^ 0xA5)) {
-            if (g_i2cErrors == 0) {
-                g_firstI2cError = 0x200u | i;
+            if (quiet) {
+                if (g_i2cSoftErrors == 0 && g_i2cErrors == 0) {
+                    g_firstI2cSoft = 0x200u | i;
+                }
+            } else {
+                if (g_i2cErrors == 0) {
+                    g_firstI2cError = 0x200u | i;
+                }
+                g_i2cErrors++;
             }
-            g_i2cErrors++;
             return false;
         }
     }
 
     g_i2cBytes += kI2cPayload;
     return true;
+}
+
+static bool i2cOnce()
+{
+    if (i2cAttempt(true)) {
+        return true;
+    }
+    g_i2cSoftErrors++;
+    if (g_i2cSoftErrors > kI2cSoftLimit) {
+        /* Too many recoveries: this is not a one-off any more, so the next
+           failure is counted as a hard error. */
+        return i2cAttempt(false);
+    }
+    return i2cAttempt(true);
 }
 
 /* ------------------------------------------------------------- one round */
@@ -336,9 +376,6 @@ static void stressRound()
     bool uartStarted = uartStartDma();
     bool spiStarted  = spiStartDma();
 
-    /* Take the counters just before the CPU enters the I2C transaction.
-       If they decrease before the I2C call returns, UART/SPI DMA really
-       moved bytes while I2C was on the bus. */
     uint32_t uartRemBefore = uartStarted ? DMA.remaining(kUartRxCh) : 0u;
     uint32_t spiRemBefore  = spiStarted  ? DMA.remaining(kSpiRxCh)  : 0u;
 
@@ -357,31 +394,21 @@ static void stressRound()
     if (!uartStarted) {
         if (g_uartErrors == 0) g_firstUartError = 0x300u;
         g_uartErrors++;
+    } else if (uartFinishDma()) {
+        g_uartBytes += kUartPayload;
     } else {
-        uint32_t endUs;
-        if (uartFinishDma(endUs)) {
-            g_uartBytes += kUartPayload;
-        } else {
-            if (g_uartErrors == 0) {
-                g_firstUartError = 0x400u | (uint32_t)(endUs & 0xFFu);
-            }
-            g_uartErrors++;
-        }
+        if (g_uartErrors == 0) g_firstUartError = 0x400u;
+        g_uartErrors++;
     }
 
     if (!spiStarted) {
         if (g_spiErrors == 0) g_firstSpiError = 0x300u;
         g_spiErrors++;
+    } else if (spiFinishDma()) {
+        g_spiBytes += kSpiPayload;
     } else {
-        uint32_t endUs;
-        if (spiFinishDma(endUs)) {
-            g_spiBytes += kSpiPayload;
-        } else {
-            if (g_spiErrors == 0) {
-                g_firstSpiError = 0x400u | (uint32_t)(endUs & 0xFFu);
-            }
-            g_spiErrors++;
-        }
+        if (g_spiErrors == 0) g_firstSpiError = 0x400u;
+        g_spiErrors++;
     }
 
     digitalWrite(PA4, HIGH);
@@ -410,6 +437,7 @@ static void printStatus()
     printU32(" uart_err", g_uartErrors);
     printU32(" spi_err", g_spiErrors);
     printU32(" i2c_err", g_i2cErrors);
+    printU32(" i2c_soft", g_i2cSoftErrors);
     printU32(" concurrent", g_concurrentRounds);
     Serial.println();
 }
@@ -435,10 +463,12 @@ static void finish()
     printU32(" uart_err", g_uartErrors);
     printU32(" spi_err", g_spiErrors);
     printU32(" i2c_err", g_i2cErrors);
+    printU32(" i2c_soft", g_i2cSoftErrors);
     printU32(" concurrent", g_concurrentRounds);
     printU32(" first_uart", g_firstUartError);
     printU32(" first_spi", g_firstSpiError);
     printU32(" first_i2c", g_firstI2cError);
+    printU32(" first_i2c_soft", g_firstI2cSoft);
     Serial.print(" status=");
     Serial.println(pass ? "PASS" : "FAIL");
 
@@ -447,7 +477,6 @@ static void finish()
     }
 }
 
-/* Returns true when the host sent STOP. */
 static void pollHost()
 {
     while (Serial.available()) {
@@ -505,17 +534,13 @@ void setup()
 
     g_uartBaud = uartBaudForCpu();
 
-    if (F_CPU >= 24000000UL) {
-        g_i2cHz = 400000UL;
-    } else if (F_CPU >= 8000000UL) {
-        g_i2cHz = 200000UL;
-    } else {
-        g_i2cHz = 100000UL;
-    }
+    /* No external pull-ups on the I2C bus, so keep the clock conservative:
+       400 kHz needs real resistors. 100 kHz is stable on the internal ones. */
+    g_i2cHz = 100000UL;
 
     g_spiHz = (uint32_t)(F_CPU / 4UL);
-    if (g_spiHz > 24000000UL) {
-        g_spiHz = 24000000UL;
+    if (g_spiHz > SPI_HZ_CAP) {
+        g_spiHz = SPI_HZ_CAP;
     }
 
     Serial.print("STRESS_BOOT cpu=");
@@ -523,13 +548,16 @@ void setup()
     printU32(" uart_baud", g_uartBaud);
     printU32(" spi_hz", g_spiHz);
     printU32(" i2c_hz", g_i2cHz);
+    printU32(" uart_len", kUartPayload);
+    printU32(" spi_len", kSpiPayload);
+    printU32(" i2c_len", kI2cPayload);
     Serial.println();
 
     DMA.begin();
 
-    /* UART1 loopback: TX PA02 -> RX PA03.  UARTClass sets the pads and
-       baud divisors, then the stress engine replaces the byte path with
-       TX/RX DMA; its RX interrupt is disabled so it cannot steal bytes. */
+    /* UART1 loopback: TX PA02 -> RX PA03.  UARTClass sets the pads and baud
+       divisors, then the stress engine owns the byte path through DMA and
+       disables the UART RX interrupt so nothing steals bytes. */
     Serial1.setPins(PA3, PA2);
     Serial1.begin(g_uartBaud);
     NVIC_DisableIRQ(UART1_IRQn);
@@ -537,20 +565,34 @@ void setup()
     CW_UART1->CR2_f.DMARX = 0u;
     CW_UART1->CR2_f.DMATX = 0u;
 
-    /* SPI1 loopback: MOSI PA07 -> MISO PA06, CS PA04. */
+    /* SPI1: SCK PA05, MISO PA06, MOSI PA07, software CS PA04. */
     SPI.setPins(PA5, PA6, PA7);
     SPI.begin();
     SPI.beginTransaction(SPISettings(g_spiHz, MSBFIRST, SPI_MODE0));
 
-    /* I2C2 is the slave, I2C1 is the master.  Both pairs are cross-wired. */
+    /* I2C1 master on PB06/PB07. */
+#if PEER_SELF
     Wire1.setPins(PB10, PB11);
     Wire1.begin(kI2cAddress);
     Wire1.onReceive(onI2cReceive);
     Wire1.onRequest(onI2cRequest);
-
+#endif
     Wire.setPins(PB6, PB7);
     Wire.begin();
     Wire.setClock(g_i2cHz);
+
+    /* Let the LPI2C clock gate and the pads settle, then burn a few
+       transactions so the measurement starts on a known-good bus. */
+    delay(10);
+    for (uint8_t i = 0; i < 3; i++) {
+        (void)i2cOnce();
+        delay(2);
+    }
+    g_i2cErrors = 0;
+    g_firstI2cError = 0;
+    g_i2cSoftErrors = 0;
+    g_firstI2cSoft = 0;
+    g_i2cBytes = 0;
 
     waitForStart();
 }

@@ -1,0 +1,20 @@
+[package]
+name = "cw32-bus-peer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "RP2040 side harness: SPI1 MOSI->MISO mirror + I2C target for CW32L012 bus stress"
+
+[dependencies]
+cortex-m = { version = "0.7.10", features = ["critical-section-single-core"] }
+cortex-m-rt = "0.7.7"
+panic-halt = "1.0.0"
+rp2040-hal = { version = "0.12.0", features = ["rt"] }
+rp2040-boot2 = "0.3.0"
+rtt-target = "0.6.2"
+pio = "0.3.0"
+
+[profile.release]
+opt-level = "s"
+debug = false
+lto = true

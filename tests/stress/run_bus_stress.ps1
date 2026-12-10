@@ -111,14 +111,15 @@ function Invoke-WireCheck {
     Write-Step '--- wiring check ---'
     $log = Join-Path $RunDir 'wire_check.log'
 
-    & $ArduinoCli compile --fqbn 'WHXY:CW32L012:generic' --build-path $BuildPath $WireIno *> $log
+    $wireFqbn = 'WHXY:CW32L012:generic:clock=24m,uart1=on,spi1=on,i2c1=on'
+    & $ArduinoCli compile --fqbn $wireFqbn --build-path $BuildPath $WireIno *> $log
     $compileCode = $LASTEXITCODE
     if ($compileCode -ne 0) {
         Get-Content -LiteralPath $log | Select-Object -Last 20 | ForEach-Object { Write-Step $_ }
         throw "wire_check compile failed (exit $compileCode)"
     }
 
-    & $ArduinoCli upload -p $UploadPort --fqbn 'WHXY:CW32L012:generic' --build-path $BuildPath *>> $log
+    & $ArduinoCli upload -p $UploadPort --fqbn $wireFqbn --build-path $BuildPath *>> $log
     $uploadCode = $LASTEXITCODE
     if ($uploadCode -ne 0) {
         Get-Content -LiteralPath $log | Select-Object -Last 20 | ForEach-Object { Write-Step $_ }
@@ -147,11 +148,11 @@ function Invoke-WireCheck {
     $pass = @($all | Where-Object { $_ -match 'WIRE_CHECK_RESULT PASS' }).Count -gt 0
     if (-not $pass) {
         Write-Step ''
-        Write-Step 'Wiring check failed. Required jumpers:'
-        Write-Step '  UART1: PA02 (TX)  <-> PA03 (RX)'
-        Write-Step '  SPI1 : PA07 (MOSI) <-> PA06 (MISO)'
-        Write-Step '  I2C  : PB06 (SCL)  <-> PB10 (SCL)'
-        Write-Step '  I2C  : PB07 (SDA)  <-> PB11 (SDA)'
+        Write-Step 'Wiring check failed. Required connections:'
+        Write-Step '  UART1: PA02 (TX)  <-> PA03 (RX)          local jumper'
+        Write-Step '  SPI1 : PA07 (MOSI) -> RP2040 GP07, GP06 -> PA06 (MISO)'
+        Write-Step '  I2C  : PB06 (SCL)  -> RP2040 GP20, PB07 (SDA) <-> GP21'
+        Write-Step '  RP2040 peer firmware must be running (cw32-bus-peer)'
         Write-Step ''
         Write-Step 'Fix the wiring, then rerun; no frequency was tested.'
         return $false
@@ -194,6 +195,7 @@ function Invoke-OneFrequency {
         I2cBps      = 0.0
         ConcurrentRounds = 0
         ConcurrentPct    = 0.0
+        I2cSoft     = 0
         Errors      = 0
         FirstError  = ''
         Note        = ''
@@ -308,15 +310,16 @@ function Invoke-OneFrequency {
             }
 
             if ($null -ne $doneLine) {
-                if ($doneLine -match 'cpu=(\d+) seconds=(\d+) rounds=(\d+) uart_bytes=(\d+) spi_bytes=(\d+) i2c_bytes=(\d+) uart_err=(\d+) spi_err=(\d+) i2c_err=(\d+) concurrent=(\d+) .*status=(PASS|FAIL)') {
+                if ($doneLine -match 'cpu=(\d+) seconds=(\d+) rounds=(\d+) uart_bytes=(\d+) spi_bytes=(\d+) i2c_bytes=(\d+) uart_err=(\d+) spi_err=(\d+) i2c_err=(\d+) i2c_soft=(\d+) concurrent=(\d+) .*status=(PASS|FAIL)') {
                     $row.Seconds = [int]$Matches[2]
                     $row.Rounds = [int]$Matches[3]
                     $row.UartBytes = [int]$Matches[4]
                     $row.SpiBytes = [int]$Matches[5]
                     $row.I2cBytes = [int]$Matches[6]
                     $row.Errors = [int]$Matches[7] + [int]$Matches[8] + [int]$Matches[9]
-                    $row.ConcurrentRounds = [int]$Matches[10]
-                    $row.Status = $Matches[11]
+                    $row.I2cSoft = [int]$Matches[10]
+                    $row.ConcurrentRounds = [int]$Matches[11]
+                    $row.Status = $Matches[12]
                     if ($row.Rounds -gt 0) {
                         $row.ConcurrentPct = [math]::Round(100.0 * $row.ConcurrentRounds / $row.Rounds, 1)
                     }
@@ -326,7 +329,7 @@ function Invoke-OneFrequency {
                         $row.I2cBps  = [math]::Round($row.I2cBytes  / $row.Seconds, 1)
                     }
                     if ($row.Status -ne 'PASS') {
-                        $row.Note = "uart_err=$($Matches[7]) spi_err=$($Matches[8]) i2c_err=$($Matches[9]) concurrent=$($row.ConcurrentRounds)/$($row.Rounds)"
+                        $row.Note = "uart_err=$($Matches[7]) spi_err=$($Matches[8]) i2c_err=$($Matches[9]) i2c_soft=$($Matches[10]) concurrent=$($row.ConcurrentRounds)/$($row.Rounds)"
                     }
                 }
                 else {
@@ -450,9 +453,9 @@ finally {
 
 if ($rows.Count -gt 0) {
     $rows | Export-Csv -LiteralPath $SummaryCsv -NoTypeInformation -Encoding utf8
-    $rows | Format-Table Order, Id, Label, Hz, Compile, Upload, Status, Seconds, Rounds, UartBytes, SpiBytes, I2cBytes, UartBps, SpiBps, I2cBps, ConcurrentPct, Errors, Note -AutoSize |
+    $rows | Format-Table Order, Id, Label, Hz, Compile, Upload, Status, Seconds, Rounds, UartBytes, SpiBytes, I2cBytes, UartBps, SpiBps, I2cBps, ConcurrentPct, I2cSoft, Errors, Note -AutoSize |
         Out-String -Width 400 | Set-Content -LiteralPath $SummaryTxt -Encoding utf8
-    $rows | Format-Table Order, Id, Label, Compile, Upload, Status, Rounds, UartBytes, SpiBytes, I2cBytes, UartBps, SpiBps, I2cBps, ConcurrentPct, Errors -AutoSize |
+    $rows | Format-Table Order, Id, Label, Compile, Upload, Status, Rounds, UartBytes, SpiBytes, I2cBytes, UartBps, SpiBps, I2cBps, ConcurrentPct, I2cSoft, Errors -AutoSize |
         Out-String -Width 400 | Write-Host
 }
 else {

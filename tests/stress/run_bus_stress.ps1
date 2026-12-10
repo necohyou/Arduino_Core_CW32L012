@@ -19,6 +19,9 @@ param(
 
     [string[]]$Only = @(),
 
+    # Run the selected clocks from the fastest to the slowest instead of menu order.
+    [switch]$Descending,
+
     [switch]$SkipWiringCheck,
     [switch]$KeepBuilds
 )
@@ -478,6 +481,8 @@ foreach ($f in $frequencies) {
 }
 
 if ($Only.Count -gt 0) {
+    # Tolerate "-Only 24m,96m" arriving as one comma-joined token from pwsh -File.
+    $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ -ne '' })
     $selected = [System.Collections.Generic.List[object]]::new()
     foreach ($f in $frequencies) {
         foreach ($o in $Only) {
@@ -491,6 +496,12 @@ if ($Only.Count -gt 0) {
         throw "No frequency matched -Only: $($Only -join ', ')"
     }
     $frequencies = $selected
+}
+
+if ($Descending) {
+    $sorted = $frequencies | Sort-Object -Property Hz -Descending
+    $frequencies = [System.Collections.Generic.List[object]]::new()
+    foreach ($f in $sorted) { $frequencies.Add($f) }
 }
 
 Write-Step "Frequency sweep: $($frequencies.Count) entries x $Minutes minute(s)"

@@ -17,6 +17,10 @@ param(
 
     [string]$ArduinoCli = 'C:\Users\86574\AppData\Local\Programs\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe',
 
+    # Empty = the board's default upload recipe (on-board DAPLink).  Pass
+    # "jlink" when the board is wired to a Segger probe instead.
+    [string]$Programmer = '',
+
     [string[]]$Only = @(),
 
     # Run the selected clocks from the fastest to the slowest instead of menu order.
@@ -54,6 +58,11 @@ foreach ($path in @($BoardsTxt, $StressIno)) {
         throw "Required file missing: $path"
     }
 }
+
+# "-P jlink" picks programmers.txt:jlink -> openocd-jlink, i.e. interface/jlink.cfg
+# instead of the on-board DAPLink recipe.
+$uploadArgs = @()
+if ($Programmer -ne '') { $uploadArgs = @('-P', $Programmer) }
 
 New-Item -ItemType Directory -Path $BuildRoot -Force | Out-Null
 
@@ -101,8 +110,10 @@ function Open-SerialPort {
     $port.ReadTimeout = 500
     $port.WriteTimeout = 1000
     $port.NewLine = "`n"
-    $port.DtrEnable = $Dtr
-    $port.RtsEnable = $false
+    # A CDC bridge is not obliged to implement the modem control lines; the
+    # J-Link CDC ACKs them, but do not let a refusal kill the run.
+    try { $port.DtrEnable = $Dtr } catch { }
+    try { $port.RtsEnable = $false } catch { }
     $port.Open()
     $port.DiscardInBuffer()
     return $port
@@ -142,7 +153,7 @@ function Invoke-WireCheck {
         throw "wire_check compile failed (exit $compileCode)"
     }
 
-    & $ArduinoCli upload -p $UploadPort --fqbn $wireFqbn --build-path $BuildPath *>> $log
+    & $ArduinoCli upload @uploadArgs -p $UploadPort --fqbn $wireFqbn --build-path $BuildPath *>> $log
     $uploadCode = $LASTEXITCODE
     if ($uploadCode -ne 0) {
         Get-Content -LiteralPath $log | Select-Object -Last 20 | ForEach-Object { Write-Step $_ }
@@ -237,7 +248,7 @@ function Invoke-OneFrequency {
     }
     $row.Compile = 'PASS'
 
-    & $ArduinoCli upload -p $UploadPort --fqbn $fqbn --build-path $buildPath *> $uploadLog
+    & $ArduinoCli upload @uploadArgs -p $UploadPort --fqbn $fqbn --build-path $buildPath *> $uploadLog
     if ($LASTEXITCODE -ne 0) {
         $row.Note = "upload failed (exit $LASTEXITCODE)"
         Get-Content -LiteralPath $uploadLog | Select-Object -Last 10 | ForEach-Object { Write-Step $_ }

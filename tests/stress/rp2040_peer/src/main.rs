@@ -60,6 +60,9 @@ const MEM_LEN: usize = 256;
 /// in sync with the master without needing a STOP detector.
 const XFER_LEN: usize = 64;
 
+/// Diagnostics only: how often a clock edge never arrived.
+static mut SCL_TIMEOUTS: u32 = 0;
+
 #[inline]
 fn sda_low() {
     unsafe {
@@ -90,6 +93,7 @@ fn wait_scl(high: bool, timer: &hal::Timer, us: u64) -> bool {
             return true;
         }
         if timer.get_counter().ticks() - t0 > us {
+            unsafe { SCL_TIMEOUTS += 1; }
             return false;
         }
     }
@@ -97,6 +101,12 @@ fn wait_scl(high: bool, timer: &hal::Timer, us: u64) -> bool {
 
 /// Wait for a (repeated) START: bus must first be idle (SCL high && SDA high),
 /// then SDA falls while SCL is still high.
+///
+/// (A loose "SCL high && SDA low" test was tried and made things worse: a data
+/// bit inside a transaction looks exactly like that, so the target re-synced on
+/// the wrong edge and mangled the following byte.  The real fix for the missed
+/// transactions was the master honouring tBUF between a STOP and the next
+/// START.)
 fn wait_start(timer: &hal::Timer) -> bool {
     let t0 = timer.get_counter().ticks();
     loop {
@@ -169,6 +179,12 @@ fn write_byte(b: u8, timer: &hal::Timer) -> bool {
 }
 
 /// Read the master ACK on the 9th clock. true == ACK (SDA low).
+///
+/// On a NACK the master is already heading for the STOP, so we must return at
+/// once: waiting for one more SCL falling edge costs a full timeout and makes
+/// the target miss the START of the next transaction.  At 24 MHz the gap
+/// between transactions hid that, at 96 MHz it showed up as a few hundred
+/// recovered transactions per minute.
 fn read_ack(timer: &hal::Timer) -> bool {
     if !wait_scl(false, timer, 250) {
         return false;
@@ -178,10 +194,13 @@ fn read_ack(timer: &hal::Timer) -> bool {
         return false;
     }
     let ack = !sda_hi();
+    if !ack {
+        return false;
+    }
     if !wait_scl(false, timer, 250) {
         return false;
     }
-    ack
+    true
 }
 
 #[hal::entry]
@@ -255,6 +274,7 @@ fn main() -> ! {
     let mut reads = 0u32;
     let mut wr_bytes = 0u64;
     let mut rd_bytes = 0u64;
+    let mut misses = 0u32;
     let mut last = timer.get_counter().ticks();
 
     loop {
@@ -268,8 +288,10 @@ fn main() -> ! {
         if now.wrapping_sub(last) >= 60_000_000 {
             last = now;
             rprintln!(
-                "PEER i2c start={} addr_ok={} addr_bad={} wr={} rd={} wr_b={} rd_b={} last_len={}",
+                "PEER i2c start={} miss={} to={} addr_ok={} addr_bad={} wr={} rd={} wr_b={} rd_b={} last_len={}",
                 starts,
+                misses,
+                unsafe { SCL_TIMEOUTS },
                 addr_ok,
                 addr_bad,
                 writes,
@@ -281,6 +303,7 @@ fn main() -> ! {
         }
 
         if !wait_start(&timer) {
+            misses += 1;
             continue;
         }
         starts += 1;

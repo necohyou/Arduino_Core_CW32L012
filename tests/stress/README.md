@@ -148,7 +148,9 @@ The script requires:
 - the local core installed at
   `packages/WHXY/hardware/CW32L012/0.0.1` (the repository root);
 - the DAPLink VCP on `COM7` (override with `-SerialPort`);
-- the upload probe on `COM13` (override with `-UploadPort`).
+- the upload probe on `COM13` (override with `-UploadPort`);
+- `-Programmer jlink` when the SWD side is a Segger probe instead of the
+  on-board DAPLink; without it the script uses the board's default recipe.
 
 `wire_check` is run first unless `-SkipWiringCheck` is given.  A failed
 wiring check stops the sweep before any 30-minute run.

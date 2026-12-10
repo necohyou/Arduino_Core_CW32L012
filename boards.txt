@@ -31,6 +31,16 @@ generic.build.io_impl=-DCW_PRINTF_IMPL=__i_vfprintf -DCW_SCANF_IMPL=__i_vfscanf
 # ---------------------------------------------------------------
 menu.clock=HSI Frequency
 
+# Which probe the plain Upload button talks to.  The first entry is the
+# default, so a bare board keeps using its on-board DAPLink; pick J-Link here
+# when the board is wired to a Segger probe instead of switching to
+# "Upload Using Programmer" every time.
+menu.probe=Debug probe
+generic.menu.probe.daplink=DAPLink (CMSIS-DAP)
+generic.menu.probe.daplink.upload.tool=openocd
+generic.menu.probe.jlink=Segger J-Link
+generic.menu.probe.jlink.upload.tool=openocd-jlink
+
 # 菜单第一项即默认项（Arduino 规则），所以 24 MHz 必须排首位
 # 选型依据见 extras/clock_uart_matrix.md §6.4：分频链越短越准，
 # 96 MHz 波特率误差最小（115200 仅 +0.04%），24 MHz 为默认最稳档

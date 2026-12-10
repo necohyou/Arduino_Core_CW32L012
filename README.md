@@ -145,6 +145,16 @@ Programmer → DAPLink (CMSIS-DAP)**; for a J-Link, use **Segger J-Link**. The
 `openocd_cw32.cfg` script erases the required pages, programs the image and
 runs a verify pass.
 
+Which probe the plain **Upload** button uses is the `probe` menu
+(**Tools → Debug probe**); it defaults to the on-board DAPLink, so a board
+with only a J-Link attached needs `probe=jlink` — otherwise OpenOCD looks for
+a CMSIS-DAP device, finds none, and the upload dies before it touches the
+target:
+
+```powershell
+arduino-cli upload -p COM13 --fqbn WHXY:CW32L012:generic:probe=jlink --build-path path\to\build
+```
+
 ## Repository layout
 
 ```text

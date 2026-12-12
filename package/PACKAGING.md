@@ -1,15 +1,15 @@
 # Packaging (Windows x64 only)
 
-Release **0.0.1** is distributed as a single Arduino platform archive:
+Release **0.0.2** is distributed as a single Arduino platform archive:
 
 | Item | Value |
 |---|---|
-| Archive | `dist/WHXY-CW32L012-0.0.1.zip` |
+| Archive | `dist/WHXY-CW32L012-0.0.2.zip` |
 | Archive root | `CW32L012/` |
-| Size | 2,093,852 bytes |
-| SHA-256 | `a9838018e4d56e1c7923efd91da46fb1f38975b14f24d3d09de93412ec83baf7` |
+| Size | 2,122,291 bytes |
+| SHA-256 | `01a69ff85a0f6be87c0c7c9e3b2a1062f7d01b096f2f35d69859978796854822` |
 | Index | `package_whxy_index.json` at repository root |
-| Installed path | `packages/WHXY/hardware/CW32L012/0.0.1` |
+| Installed path | `packages/WHXY/hardware/CW32L012/0.0.2` |
 
 The index declares only the `x86_64-mingw32` host for ATfE and OpenOCD.
 Linux and macOS hosts are intentionally absent; this release is Windows-only.
@@ -42,6 +42,7 @@ boards.txt
 platform.txt
 programmers.txt
 README.md
+CHANGELOG.md
 LICENSE
 THIRD_PARTY_NOTICES.md
 LICENSES/
@@ -57,6 +58,16 @@ Do **not** include `dist/`, `package/`, `package_whxy_index.json`, `.git/` or
 `CW32L012/`, then update `size`, `checksum` in the index and the values in
 this file.
 
+`make_release.ps1` does exactly that and prints the numbers to paste:
+
+```powershell
+powershell -NoProfile -File package\make_release.ps1 -Version 0.0.2
+```
+
+Note that `ZipFile::CreateFromDirectory` is not usable here: on Windows
+PowerShell it stores backslashes as separators and drops the root folder,
+which the Arduino index rejects. The script writes the entries by hand.
+
 ## Install smoke test
 
 ```powershell
@@ -65,5 +76,5 @@ arduino-cli core install WHXY:CW32L012 --additional-urls https://raw.githubuserc
 arduino-cli board details -b WHXY:CW32L012:generic
 ```
 
-Expected: `Board version: 0.0.1` and `SPL Drivers` between LTO and
+Expected: `Board version: 0.0.2` and `SPL Drivers` between LTO and
 `printf / scanf`.

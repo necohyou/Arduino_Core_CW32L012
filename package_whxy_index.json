@@ -12,6 +12,43 @@
         {
           "name": "WHXY CW32L012 Boards",
           "architecture": "CW32L012",
+          "version": "0.0.2",
+          "category": "Contributed",
+          "url": "https://raw.githubusercontent.com/necohyou/Arduino_Core_CW32L012/main/dist/WHXY-CW32L012-0.0.2.zip",
+          "archiveFileName": "WHXY-CW32L012-0.0.2.zip",
+          "checksum": "SHA-256:01a69ff85a0f6be87c0c7c9e3b2a1062f7d01b096f2f35d69859978796854822",
+          "size": "2122291",
+          "boards": [
+            {
+              "name": "CW32L012 Generic Board (CW32L012x8)"
+            }
+          ],
+          "toolsDependencies": [
+            {
+              "packager": "WHXY",
+              "name": "ATfE",
+              "version": "23.1.0"
+            },
+            {
+              "packager": "WHXY",
+              "name": "xpack-openocd",
+              "version": "0.12.0-7"
+            },
+            {
+              "packager": "WHXY",
+              "name": "SEGGER.RTT",
+              "version": "8.58.0"
+            },
+            {
+              "packager": "WHXY",
+              "name": "ARM.CMSIS",
+              "version": "6.4.0"
+            }
+          ]
+        },
+        {
+          "name": "WHXY CW32L012 Boards",
+          "architecture": "CW32L012",
           "version": "0.0.1",
           "category": "Contributed",
           "url": "https://raw.githubusercontent.com/necohyou/Arduino_Core_CW32L012/main/dist/WHXY-CW32L012-0.0.1.zip",

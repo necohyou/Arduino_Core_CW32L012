@@ -21,7 +21,10 @@ supported by this release.
   OLED driver with its anti-aliased drawing layer, and more.
 - Arm Clang with LTO, picolibc, CMSIS-Core 6.4.0, SEGGER RTT backend.
 - OpenOCD upload with CMSIS-DAP or J-Link; flash verify is part of the flow.
-- 0.0.1 is the first public release.
+- 0.0.2 adds the 4-bit grey OLED stack (`SSD1327` + `EGFX`), transmit-only
+  SPI bursts with DMA, fast pin I/O, flash prefetch at high clock, and a fix
+  that lets flashed `.bin` images run their global constructors. 0.0.1 was
+  the first public release; see [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Requirements
 
@@ -47,7 +50,7 @@ downloads it once; later builds reuse it.
    ```
 
 2. Open **Tools → Board → Boards Manager**, search for **WHXY CW32L012**,
-   and install version **0.0.1**.
+   and install version **0.0.2**.
 3. Select **Tools → Board → WHXY CW32L012 → CW32L012 Generic Board
    (CW32L012x8)**. The FQBN is `WHXY:CW32L012:generic`.
 
@@ -178,22 +181,23 @@ docs/VERIFICATION.md      test matrix for release 0.0.1
 
 ## Verification
 
-Release 0.0.1 was tested on Windows 11 x64 with Arduino CLI 1.6.0 and ATfE
+Release 0.0.2 was tested on Windows 11 x64 with Arduino CLI 1.6.0 and ATfE
 23.1.0:
 
-- 44/44 examples compile with all SPI/I²C instances enabled.
-- 44/44 examples compile again with all buses enabled **and** `SPL Drivers`
+- 47/47 examples compile with all SPI/I²C instances enabled.
+- 47/47 examples compile again with all buses enabled **and** `SPL Drivers`
   enabled.
-- Default build: 39/44 examples compile; the five SPI/I²C examples are
-  expected to fail until their bus menu is enabled.
-- Blink: 1196 bytes flash / 20 bytes RAM in both SPL modes.
+- Default build: 39/47 examples compile; the eight failures are bus examples
+  (five SPI/I²C plus the three SSD1327 sketches) whose bus menu is off.
+- Blink: 1224 bytes flash / 20 bytes RAM in both SPL modes.
 - `SPL Drivers` off: 29 no-op prebuild hooks, zero SPL sources compiled,
   no `libspl.a` in the link line. On: 28 drivers compiled and linked.
 - A sketch calling `GPIO_Init`/`GPIO_TogglePin` builds at 1180 bytes / 20 bytes
   with SPL enabled, and fails with an undefined-symbol error when disabled,
   as intended.
 - Package test: isolated `core install` from the index succeeded, `board
-  details` reported 0.0.1, and Blink uploaded with `CW32 flash: verify OK`.
+  details` reported 0.0.2, and the installed core compiles Blink.
+- `ssd1327_show` uploaded with J-Link and ran on the panel at 30–34 fps.
 
 The detailed matrix is in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 

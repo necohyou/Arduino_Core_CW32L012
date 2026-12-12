@@ -146,7 +146,7 @@ The script requires:
 - Arduino CLI 1.6+ at the default Arduino IDE path (override with
   `-ArduinoCli`);
 - the local core installed at
-  `packages/WHXY/hardware/CW32L012/0.0.1` (the repository root);
+  `packages/WHXY/hardware/CW32L012/<version>` (the repository root);
 - the DAPLink VCP on `COM7` (override with `-SerialPort`);
 - the upload probe on `COM13` (override with `-UploadPort`);
 - `-Programmer jlink` when the SWD side is a Segger probe instead of the

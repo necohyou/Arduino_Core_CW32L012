@@ -35,7 +35,7 @@
    loop.  HCLK is the undivided RC output; PCLK is /2 (64/72 MHz) so the APB
    bus stays inside the 96 MHz class for every peripheral.  The optional
    `ref=` menu then decides whether clock_cal.cpp trims the RC again at boot
-   against LSE, LSI or HSE.  See extras/clock_oc.md. */
+   against the RTC clock (LSE or LSI) or HSE.  See extras/clock_oc.md. */
 #define CW_PLAN_HSI_OSC_HZ   147000000u
 #define CW_PLAN_HSI_DIV     1u
 #define CW_PLAN_HCLK_DIV    1u

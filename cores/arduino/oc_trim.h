@@ -15,7 +15,7 @@
 
   They live here instead of a table in ClockManager.cpp so that the C
   calibrator (clock_cal.cpp) can start from the same numbers: with ref=trim
-  the boot plan writes the code and nothing else runs; with ref=lse/lsi/hse
+  the boot plan writes the code and nothing else runs; with ref=rtc/hse
   the closed loop starts from it and only has to remove the RC drift.
 
   Everything in this block is "super unsafe": the RC is operated far outside

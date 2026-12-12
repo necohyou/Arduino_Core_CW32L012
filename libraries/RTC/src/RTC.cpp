@@ -169,9 +169,18 @@ bool RTCClass::begin(ClockSource src)
     if ((CW_SYSCTRL->RESETFLAG & 0x0001u) != 0u) {
         programBlock(cr1, yy, mo, dd, wk, hh, mi, ss);
     } else {
-        /* source change still applies on a warm start */
+        /* source change still applies on a warm start - but CR1 is write
+           protected while the calendar runs, so stop, retune, restart */
+        rtc_unlock();
+        CW_RTC->CR0_f.START = 0u;
+        rtc_lock();
+
         rtc_unlock();
         CW_RTC->CR1 = cr1;
+        rtc_lock();
+
+        rtc_unlock();
+        CW_RTC->CR0_f.START = 1u;
         rtc_lock();
     }
 

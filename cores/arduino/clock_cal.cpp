@@ -14,17 +14,18 @@
     ref=trim  nothing.  The stored code is used as is; delay()/micros()/
               the UART divisors carry the factory-plus-code error of the
               RC (measured: within +-0.2 % of F_CPU on the bench board).
-    ref=lse   closed loop, 0.5 s windows of the LSE crystal.  Best case:
-              the trim is corrected for RC spread and temperature.
-    ref=lsi   closed loop against the internal LSI RC (nominally 32768 Hz,
-              measured +0.5 % on this board).  "LSI referenced" means 32768
-              LSI clocks define one second, so the LSI's own error moves the
-              HSI with it instead of being cancelled.
+    ref=rtc   closed loop, 0.5 s windows of the RTC clock.  The RTC source
+              is whatever the "RTC Clock Source" menu picked: LSE (32.768 kHz
+              crystal) or LSI (internal RC, nominally 32768 Hz, measured
+              +0.5 % on this board).  When LSE fails to start the core falls
+              back to LSI and reports it through cw_trim_ref_used = 2.
+              Referenced to LSI, the RTC's own error moves the HSI with it
+              instead of being cancelled; referenced to LSE it is cancelled.
     ref=hse   the 32 MHz HSE crystal is the reference, but the RTC cannot
               be clocked from it: feeding 32 MHz into the RTC input domain
               hangs the part (measured, needs a reset).  Instead the RTC
-              keeps counting LSE/LSI windows while SYSCLK is switched to
-              HSE for a few windows, so
+              keeps counting its own (LSE or LSI) windows while SYSCLK is
+              switched to HSE for a few windows, so
 
                   f_HSI = f_HSE * cycles(HSI window) / cycles(HSE window)
 
@@ -53,8 +54,24 @@
 #ifdef CW_TRIM_MODE
 
 #ifndef CW_TRIM_REF
-#define CW_TRIM_REF         0          /* 0 trim, 1 lse, 2 lsi, 3 hse      */
+#define CW_TRIM_REF         0          /* 0 trim, 1 rtc, 2 hse            */
 #endif
+
+/* RTC register access needs BOTH key words: 0xCA then 0x53 (SPL RTC_UNLOCK).
+   A single 0xCA write leaves the whole block read-only - every write below
+   would be dropped without any error flag, which is exactly how the first
+   version of this file managed to "run" without ever starting the calendar. */
+static inline void rtc_unlock(void)
+{
+    CW_RTC->KEY_f.KEY = 0xCAu;
+    CW_RTC->KEY_f.KEY = 0x53u;
+}
+
+static inline void rtc_lock(void)
+{
+    CW_RTC->KEY_f.KEY = 0x55u;
+    CW_RTC->KEY_f.KEY = 0x55u;
+}
 
 /* Core-internal helpers carry C linkage so the C parts of the core (SPL,
    startup vector table) and the libraries see the same symbols. */
@@ -96,9 +113,9 @@ extern "C" void RTC_IRQHandler(void)
 {
     if (s_cal_active) {
         if ((CW_RTC->ISR & (1u << 6)) != 0u) {         /* INTERVAL */
-            CW_RTC->KEY_f.KEY = 0xCAu;
+            rtc_unlock();
             CW_RTC->ICR = ~(1u << 6);
-            CW_RTC->KEY_f.KEY = 0x55u;
+            rtc_lock();
             /* double-read to close the SysTick wrap race */
             uint32_t w1, w2, v;
             do {
@@ -115,9 +132,9 @@ extern "C" void RTC_IRQHandler(void)
         cw_rtc_irq_forward();
         return;
     }
-    CW_RTC->KEY_f.KEY = 0xCAu;
+    rtc_unlock();
     CW_RTC->ICR = 0u;                                  /* write 0: clear all */
-    CW_RTC->KEY_f.KEY = 0x55u;
+    rtc_lock();
 }
 
 #if (CW_TRIM_REF != 0)   /* all of the loop machinery is unused for ref=trim */
@@ -156,8 +173,11 @@ static uint32_t measure_avg2(void)
     return (((b - a) + (c - b)) >> 1);
 }
 
-/* start the RTC on the ruler the ref= menu asks for; returns 1 = LSE,
-   2 = LSI (falls back to LSI when the crystal does not start)             */
+/* Ruler used by ref=rtc and ref=hse: whatever the "RTC Clock Source" menu
+   picked.  init() already brought that oscillator up and left the choice in
+   cw_rtc_ref_is_lse, so there is nothing to probe here - only the fallback
+   when a running LSE has dropped out during boot.  Returns 1 = LSE,
+   2 = LSI. */
 static void ruler_lsi_on(void)
 {
     uint32_t to = 100000u;
@@ -168,33 +188,34 @@ static void ruler_lsi_on(void)
     }
 }
 
-static uint8_t ruler_start(uint8_t want)
+static uint8_t ruler_start(void)
 {
-    uint8_t  use_lse = 0u;
+    uint8_t  use_lse = cw_rtc_ref_is_lse;
     uint32_t src, date, time;
     uint8_t  yy, mo, dd, wk, hh, mi, ss;
 
-    if (want == 2u) {
+    if (use_lse && ((CW_SYSCTRL->LSE_f.STABLE == 0u) ||
+                    (cw_lse_enable_robust() == 0u))) {
+        use_lse = 0u;                        /* crystal lost: count LSI */
+    }
+    if (!use_lse) {
         ruler_lsi_on();
-    } else {
-        use_lse = (uint8_t)CW_SYSCTRL->LSE_f.STABLE;
-        if (!use_lse) {
-            use_lse = cw_lse_enable_robust();
-            cw_lse_stable = (uint8_t)CW_SYSCTRL->LSE_f.STABLE;
-        }
-        if (!use_lse) {
-            ruler_lsi_on();
-        }
     }
     src = use_lse ? (0u << 8) : (2u << 8);        /* LSE / LSI */
     cw_rtc_ref_is_lse = use_lse;
 
     cw_clock_periph_enable(CW_PERIPH_RTC);
 
+    /* CR1 (the source mux) is write-protected while the calendar runs, so
+       stop it first; the block below restarts it. */
+    rtc_unlock();
+    CW_RTC->CR0_f.START = 0u;
+    rtc_lock();
+
     /* source write: whole CR1 word, key-unlocked (also clears ACCESS/WINDOW) */
-    CW_RTC->KEY_f.KEY = 0xCAu;
+    rtc_unlock();
     CW_RTC->CR1 = src;
-    CW_RTC->KEY_f.KEY = 0x55u;
+    rtc_lock();
 
     date = CW_RTC->DATE;
     time = CW_RTC->TIME;
@@ -216,25 +237,29 @@ static uint8_t ruler_start(uint8_t want)
         hh = mi = ss = 0u;
     }
 
-    /* Same POR gate the SPL RTC_Init() applied: only a power-on reset
-       reprograms the calendar; a warm start keeps it running. */
-    if ((CW_SYSCTRL->RESETFLAG & 0x0001u) != 0u) {
-        CW_RTC->KEY_f.KEY = 0xCAu;
+    /* The calendar has to be running before the interval interrupt can tick.
+       The SPL gate only programmed START on a power-on reset, so a warm boot
+       (e.g. a debugger reset, or a reset while the RTC had never been started)
+       landed here with START = 0: no interval interrupt, and wait_edge() below
+       spun forever.  Program the calendar whenever it is not running or has no
+       valid date, and never touch it while it is. */
+    if ((CW_RTC->CR0_f.START == 0u) || ((CW_RTC->DATE & 0x00FFFFu) == 0u)) {
+        rtc_unlock();
         CW_RTC->CR0_f.START = 0u;
         CW_RTC->CR0_f.H24   = 1u;
         CW_RTC->DATE = ((uint32_t)wk << 24) | ((uint32_t)yy << 16) |
                        ((uint32_t)mo << 8) | (uint32_t)dd;
         CW_RTC->TIME = ((uint32_t)hh << 16) | ((uint32_t)mi << 8) | (uint32_t)ss;
         CW_RTC->CR0_f.START = 1u;
-        CW_RTC->KEY_f.KEY = 0x55u;
+        rtc_lock();
         CW_SYSCTRL->RESETFLAG &= ~0x0379u;
     }
 
     /* 0.5 s interval tick */
-    CW_RTC->KEY_f.KEY = 0xCAu;
+    rtc_unlock();
     CW_RTC->CR0_f.INTERVAL = 1u;
     CW_RTC->IER |= (1u << 6);
-    CW_RTC->KEY_f.KEY = 0x55u;
+    rtc_lock();
     NVIC_EnableIRQ(RTC_IRQn);
 
     return use_lse ? 1u : 2u;
@@ -262,7 +287,7 @@ extern "C" void cw_hsi_trim_calibrate(void)
     cw_trim_windows      = 0u;
 #else
     uint8_t  ruler;
-#if (CW_TRIM_REF == 3)
+#if (CW_TRIM_REF == 2)
     uint8_t  hse_ok = 0u;
 #endif
     uint32_t target;
@@ -275,11 +300,11 @@ extern "C" void cw_hsi_trim_calibrate(void)
     uint8_t  have_prev = 0u;
     uint8_t  have_best = 0u;
 
-    ruler = ruler_start((uint8_t)CW_TRIM_REF);
+    ruler = ruler_start();
     tick_free_run();
     s_cal_active = 1;
 
-#if (CW_TRIM_REF == 3)
+#if (CW_TRIM_REF == 2)
     /* measure the crystal first, then come back to the RC */
     if (cw_clk_switch_hse(CW_HSE_HZ)) {
         tick_free_run();
@@ -359,7 +384,7 @@ extern "C" void cw_hsi_trim_calibrate(void)
     }
     cw_trim_locked_trim = trim;
     cw_trim_locked_err  = best_err;
-#if (CW_TRIM_REF == 3)
+#if (CW_TRIM_REF == 2)
     cw_trim_ref_used    = hse_ok ? 3u : ruler;
 #else
     cw_trim_ref_used    = ruler;
@@ -367,10 +392,10 @@ extern "C" void cw_hsi_trim_calibrate(void)
 
     /* tear down: interval IT off, SysTick back to the Arduino 1 ms base */
     s_cal_active = 0;
-    CW_RTC->KEY_f.KEY = 0xCAu;
+    rtc_unlock();
     CW_RTC->IER &= ~(1u << 6);
     CW_RTC->ICR = 0u;                  /* clear all RTC flags */
-    CW_RTC->KEY_f.KEY = 0x55u;
+    rtc_lock();
     NVIC_DisableIRQ(RTC_IRQn);
     uwTick = 0;
     InitTick(SystemCoreClock);

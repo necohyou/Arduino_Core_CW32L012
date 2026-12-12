@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.0.3 — 2026-12-13
+
+### Changed
+
+- `Frequency Reference (overclock)` menu is now three entries: `TRIM`
+  (default, uses the pre-stored code, no measurement), `RTC` and `HSE`. The
+  old `lse` / `lsi` entries are gone: with `RTC` selected, the reference is
+  whatever `RTC Clock Source` picks (`LSE` or `LSI`, nothing else), and an
+  LSE that fails to start falls back to LSI. `HSE` keeps using the 32 MHz
+  crystal through the ratio measurement.
+
+### Fixed
+
+- `clock_cal`: the RTC was never actually unlocked. The code wrote `0xCA`
+  and then `0x55`, but `0x55` is the lock word — the second unlock word is
+  `0x53` — so every CR0/CR1/IER write was silently dropped and `ref=rtc`
+  hung in `wait_edge()` waiting for an interval interrupt that could never
+  come.
+- `clock_cal`: the RTC peripheral clock (`APBEN2.RTC`) was not enabled
+  during calibration, which drops register writes the same way. It is now
+  enabled before the first access.
+- `clock_cal`: the calendar was only programmed on a power-on reset, so a
+  warm start (debugger reset, or a reset after the RTC had never run) left
+  `CR0.START = 0`. The calendar is now programmed whenever it is not running
+  or has no valid date.
+- `wiring` / `RTC`: `CR1` (the RTC source mux) is write protected while the
+  calendar runs; changing the source now stops the calendar, writes the
+  source and restarts it. This also fixes `RTC.begin()` source changes on a
+  warm start.
+
+Verified on the bench board: 25 build combinations (5 clock bands × trim /
+rtc-lsi / rtc-lse / hse-lsi / hse-lse) compile, and on hardware `rtc=lse`,
+`rtc=lsi` and `hse` all lock and report `cw_trim_ref_used` correctly
+(147 MHz: trim 0x7FF with -0.010 % / -0.352 % / -0.021 % residual; 64 MHz:
+0x6D6 / 0x6D4 with +0.033 % / +0.019 %).
+
 ## 0.0.2 — 2026-12-12
 
 ### Added

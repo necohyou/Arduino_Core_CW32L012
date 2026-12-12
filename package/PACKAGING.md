@@ -1,15 +1,15 @@
 # Packaging (Windows x64 only)
 
-Release **0.0.2** is distributed as a single Arduino platform archive:
+Release **0.0.3** is distributed as a single Arduino platform archive:
 
 | Item | Value |
 |---|---|
-| Archive | `dist/WHXY-CW32L012-0.0.2.zip` |
+| Archive | `dist/WHXY-CW32L012-0.0.3.zip` |
 | Archive root | `CW32L012/` |
-| Size | 2,122,291 bytes |
-| SHA-256 | `01a69ff85a0f6be87c0c7c9e3b2a1062f7d01b096f2f35d69859978796854822` |
+| Size | 2,139,090 bytes |
+| SHA-256 | `8de2392e5101a97254de04b05ee638b3c8f44d3890e1dada0de7fec842366473` |
 | Index | `package_whxy_index.json` at repository root |
-| Installed path | `packages/WHXY/hardware/CW32L012/0.0.2` |
+| Installed path | `packages/WHXY/hardware/CW32L012/0.0.3` |
 
 The index declares only the `x86_64-mingw32` host for ATfE and OpenOCD.
 Linux and macOS hosts are intentionally absent; this release is Windows-only.
@@ -61,7 +61,7 @@ this file.
 `make_release.ps1` does exactly that and prints the numbers to paste:
 
 ```powershell
-powershell -NoProfile -File package\make_release.ps1 -Version 0.0.2
+powershell -NoProfile -File package\make_release.ps1 -Version 0.0.3
 ```
 
 Note that `ZipFile::CreateFromDirectory` is not usable here: on Windows
@@ -76,5 +76,5 @@ arduino-cli core install WHXY:CW32L012 --additional-urls https://raw.githubuserc
 arduino-cli board details -b WHXY:CW32L012:generic
 ```
 
-Expected: `Board version: 0.0.2` and `SPL Drivers` between LTO and
+Expected: `Board version: 0.0.3` and `SPL Drivers` between LTO and
 `printf / scanf`.

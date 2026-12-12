@@ -73,9 +73,10 @@ generic.menu.clock.147m.build.f_cpu=147000000L
 
 # ---------------------------------------------------------------
 # 超频档的频率基准源（只对 64/72/128/144/147 MHz 这几档有意义，其余档忽略）
-#   trim = 直接用 oc_trim.h 里预存的 TRIM 码，不校准，启动最快
-#   lse  = 开机用 LSE 晶体的 0.5 s 窗做闭环
-#   lsi  = 开机用内部 LSI 的 0.5 s 窗做闭环（LSI 自身 +0.5% 会一起带进来）
+#   trim = 直接用 oc_trim.h 里预存的 TRIM 码，不校准，启动最快（默认）
+#   rtc  = 用 RTC 时钟的 0.5 s 窗做闭环；RTC 的时钟源由上面
+#          "RTC Clock Source" 菜单决定，只有 LSE 和 LSI 两种，
+#          LSE 起振失败时自动退回 LSI
 #   hse  = 以 32 MHz HSE 晶体为基准；RTC 不能直接吃 HSE（会挂死），
 #          所以 RTC 仍走 LSE/LSI 当尺子，把 SYSCLK 切到 HSE 量几窗，
 #          用 f_HSI = f_HSE × 窗内 HSI 周期数 / 窗内 HSE 周期数 做比值
@@ -84,12 +85,10 @@ menu.ref=Frequency Reference (overclock)
 
 generic.menu.ref.trim=trim: stored TRIM, no calibration (default, fast boot)
 generic.menu.ref.trim.build.cw_trim_ref=0
-generic.menu.ref.lse=lse: closed loop against the LSE crystal
-generic.menu.ref.lse.build.cw_trim_ref=1
-generic.menu.ref.lsi=lsi: closed loop against the internal LSI
-generic.menu.ref.lsi.build.cw_trim_ref=2
+generic.menu.ref.rtc=rtc: closed loop against the RTC clock (LSE or LSI)
+generic.menu.ref.rtc.build.cw_trim_ref=1
 generic.menu.ref.hse=hse: closed loop against the 32 MHz HSE crystal
-generic.menu.ref.hse.build.cw_trim_ref=3
+generic.menu.ref.hse.build.cw_trim_ref=2
 
 # ---------------------------------------------------------------
 menu.rtc=RTC Clock Source

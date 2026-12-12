@@ -23,7 +23,9 @@ supported by this release.
 - OpenOCD upload with CMSIS-DAP or J-Link; flash verify is part of the flow.
 - 0.0.2 adds the 4-bit grey OLED stack (`SSD1327` + `EGFX`), transmit-only
   SPI bursts with DMA, fast pin I/O, flash prefetch at high clock, and a fix
-  that lets flashed `.bin` images run their global constructors. 0.0.1 was
+  that lets flashed `.bin` images run their global constructors. 0.0.3 cleans
+  up the overclock reference menu (`TRIM` / `RTC` / `HSE`) and fixes the RTC
+  unlock, clock gating and start-up bugs that made `ref=rtc` hang. 0.0.1 was
   the first public release; see [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Requirements
@@ -90,7 +92,11 @@ works without extra configuration:
 The safe HSI frequencies are 1.5, 3, 6, 8, 12, 16, 24, 32, 48 and 96 MHz.
 64, 72, 128, 144 and 147 MHz are marked **super unsafe**: they use an RC
 TRIM closed loop against the selected reference and are outside the vendor
-specification. The CW32L012 has no PLL.
+specification. The CW32L012 has no PLL. `Frequency Reference` picks that
+reference: `TRIM` keeps the pre-stored trim code (no measurement), `RTC`
+closes the loop against the RTC half-second window (LSE or LSI, whichever
+`RTC Clock Source` selects; an LSE that fails to start falls back to LSI),
+and `HSE` measures the 32 MHz crystal first and then trims the RC against it.
 
 `SPL Drivers = Enabled` compiles the 28 SPL drivers into `libspl.a` and
 exports `CW_SPL_ENABLED=1`; `Disabled` leaves them out and exports `0`.

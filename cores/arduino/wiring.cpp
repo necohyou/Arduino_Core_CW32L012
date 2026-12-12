@@ -31,7 +31,7 @@ uint8_t cw_lse_stable    = 0;   /* LSE oscillator stable flag           */
 
 /* The 64/72/128/144/147 MHz menu entries boot straight from a pre-tuned
    HSIOSC TRIM code (oc_trim.h); clock_cal.cpp then optionally closes the loop
-   against the `ref=` source (trim / lse / lsi / hse) and publishes the
+   against the `ref=` source (trim / rtc / hse) and publishes the
    result to the clock object with Clock.setHsiOscHz(F_CPU). */
 #include "oc_trim.h"
 #ifdef CW_TRIM_MODE
@@ -85,12 +85,37 @@ static void cw_lsi_enable(void)
     }
 }
 
-/* Point the RTC at LSE/LSI/HSE/HSIOSC: source lives in CR1[10:8]. */
+/* Point the RTC at LSE/LSI/HSE/HSIOSC: source lives in CR1[10:8].
+   Two rules the datasheet hides: the block must be clocked (APBEN2.RTC) or
+   every write is silently dropped, and CR1 is write-protected while the
+   calendar runs - stop it, change the source, start it again. */
 static void cw_rtc_select_source(uint32_t src)
 {
+    const uint8_t was_running = (uint8_t)CW_RTC->CR0_f.START;
+
+    cw_clock_periph_enable(CW_PERIPH_RTC);
+
+    if (was_running != 0u) {
+        CW_RTC->KEY_f.KEY = 0xCAu;
+        CW_RTC->KEY_f.KEY = 0x53u;
+        CW_RTC->CR0_f.START = 0u;
+        CW_RTC->KEY_f.KEY = 0x55u;
+        CW_RTC->KEY_f.KEY = 0x55u;
+    }
+
     CW_RTC->KEY_f.KEY = 0xCAu;
+    CW_RTC->KEY_f.KEY = 0x53u;
     CW_RTC->CR1 = src;
     CW_RTC->KEY_f.KEY = 0x55u;
+    CW_RTC->KEY_f.KEY = 0x55u;
+
+    if (was_running != 0u) {
+        CW_RTC->KEY_f.KEY = 0xCAu;
+        CW_RTC->KEY_f.KEY = 0x53u;
+        CW_RTC->CR0_f.START = 1u;
+        CW_RTC->KEY_f.KEY = 0x55u;
+        CW_RTC->KEY_f.KEY = 0x55u;
+    }
 }
 
 } /* extern "C" */

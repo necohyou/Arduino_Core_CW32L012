@@ -3,7 +3,7 @@
 # Programmer: xPack OpenOCD 0.12.0-7 (CMSIS-DAP or J-Link, see tools/openocd_cw32.cfg)
 # Headers   : ARM.CMSIS 6.4.0 (official CMSIS-Core), SEGGER.RTT 8.58.0 (official)
 name=WCH CW32L012 Boards (WHXY)
-version=0.0.2
+version=0.0.3
 
 # ----------------
 # Tool locations (packages/WHXY/tools/<name>/<version>)

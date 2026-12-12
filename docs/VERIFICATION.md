@@ -1,3 +1,41 @@
+# Verification — release 0.0.3
+
+## Release 0.0.3 — overclock reference menu
+
+Date: 2026-12-13
+Host: Windows 11 Pro 10.0.26300 x64
+Probe: J-Link OB-RA4M2 (SWD 4 MHz), probe firmware 0.0.3 build
+
+### Menu
+
+`Frequency Reference (overclock)` now offers `TRIM` (default), `RTC` and
+`HSE`. `RTC` takes its reference from the `RTC Clock Source` menu, which has
+exactly two entries: `LSE` and `LSI`.
+
+### Compile matrix
+
+5 clock bands (64 / 72 / 128 / 144 / 147 MHz) × 5 combinations (trim-lse,
+rtc-lsi, rtc-lse, hse-lsi, hse-lse) = **25 / 25 compiled**, using a clean
+build directory for each.
+
+### Bench measurements (J-Link, probe sketch reading the calibrator output)
+
+| Clock | Reference | Locked TRIM | Residual |
+|---|---|---|---|
+| 147 MHz | rtc = lse | 0x7FF | −0.010 % |
+| 147 MHz | rtc = lsi | 0x7FF | −0.352 % (LSI's own error) |
+| 147 MHz | hse | 0x7FF | −0.021 % |
+| 144 MHz | rtc = lse / hse | 0x7FA | −0.137 % / −0.152 % |
+| 128 MHz | rtc = lse / hse | 0x7DE | +0.010 % / −0.018 % |
+| 64 MHz | rtc = lsi / hse | 0x6D6 / 0x6D4 | +0.033 % / +0.019 % |
+
+`CR1` read back `0x200` with `rtc=lsi` and `0` with `rtc=lse`, and the
+calendar `TIME` register advanced across samples — the source change and the
+0.5 s window are real, not just bookkeeping.
+
+Note for future debugging: halting the core under the debugger also stops the
+RTC counter on this part, so `TIME` must be sampled while the core runs.
+
 # Verification — release 0.0.2
 
 Date: 2026-12-12

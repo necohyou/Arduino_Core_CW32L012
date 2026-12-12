@@ -139,8 +139,11 @@ recipe.c.combine.pattern="{compiler.path}{compiler.c.elf.cmd}" {compiler.c.elf.f
 # Exported images contain the flash-resident sections only (.data is emitted
 # at its flash load address).  Without -j, objcopy would pad the image from
 # flash up to the RAM address of .bss -> a 512 MB .bin.
-recipe.objcopy.bin.pattern="{compiler.path}{compiler.objcopy.cmd}" -O binary -j .isr_vector -j .text -j .rodata -j .data -j .ARM.exidx "{build.path}/{build.project_name}.elf" "{build.path}/{build.project_name}.bin"
-recipe.objcopy.hex.pattern="{compiler.path}{compiler.elf2hex.cmd}" -O ihex -j .isr_vector -j .text -j .rodata -j .data -j .ARM.exidx "{build.path}/{build.project_name}.elf" "{build.path}/{build.project_name}.hex"
+# .init_array/.preinit_array hold the C++ static-constructor table; leaving them
+# out made every sketch with a global object hard-fault at __libc_init_array
+# (blx r0 with r0 == 0) as soon as it was flashed from the .bin/.hex image.
+recipe.objcopy.bin.pattern="{compiler.path}{compiler.objcopy.cmd}" -O binary -j .isr_vector -j .text -j .rodata -j .init_array -j .preinit_array -j .data -j .ARM.exidx "{build.path}/{build.project_name}.elf" "{build.path}/{build.project_name}.bin"
+recipe.objcopy.hex.pattern="{compiler.path}{compiler.elf2hex.cmd}" -O ihex -j .isr_vector -j .text -j .rodata -j .init_array -j .preinit_array -j .data -j .ARM.exidx "{build.path}/{build.project_name}.elf" "{build.path}/{build.project_name}.hex"
 
 recipe.size.pattern="{compiler.path}{compiler.size.cmd}" -A "{build.path}/{build.project_name}.elf"
 # Flash usage = everything the chip stores: vector table, code, rodata, the

@@ -94,6 +94,7 @@ struct SpiDef {
     uint8_t       sckDefault;
     uint8_t       misoDefault;
     uint8_t       mosiDefault;
+    uint8_t       dmaTxSrc;      /* DMAClass::Source index of this SPI's TX request */
 };
 
 class SPIClass {
@@ -110,6 +111,20 @@ public:
     uint16_t transfer16(uint16_t data);
     void transfer(void *buf, size_t count);
     void setTransferBuffer(void *buf, size_t count) { transfer(buf, count); }
+
+    /* transmit-only burst: no echo is waited for, so the bus runs at SCK
+       rate; use it for write-only devices (displays, SD, DAC) */
+    void write(uint8_t data);
+    void write(const void *buf, size_t count);
+
+    /* Transmit-only burst handed to DMA: the buffer is read by the DMA engine
+       while the CPU is free to do something else.  writeDma() returns as soon
+       as the channel is armed; dmaBusy() tells whether the last byte is still
+       on the wire, dmaWait() blocks until it is not and releases the channel.
+       Call dmaWait() before touching `buf` again and before dropping CS. */
+    bool writeDma(const void *buf, size_t count);
+    bool dmaBusy();
+    void dmaWait();
 
     /* legacy API */
     void setBitOrder(uint8_t order);
@@ -140,6 +155,7 @@ private:
     uint8_t _order;
     uint8_t _mode;
     bool _begun;
+    bool _dmaBusy;
 };
 
 #if CW_HAS_SPI1

@@ -8,6 +8,12 @@
 */
 
 #include "SPI.h"
+#include "DMA.h"
+
+/* SPI_DMAReq_Tx from the SPL header is bit 2 of CR2.  The SPL translation unit
+   for SPI is not part of this core's build (the driver talks to the registers
+   directly), so the bit is named here instead of calling SPI_DMACmd(). */
+#define SPI_CR2_TXDMAEN  ((uint32_t)0x00000004u)
 
 /* ------------------------------------------------------------------ */
 /* instance descriptors (one per SPI).  CW_SPIx is a SPL pointer macro,
@@ -17,16 +23,19 @@ static const SpiDef kSpi1 = {
     CW_SPI1, CW_PERIPH_SPI1,
     cw::PinFunction::SPI1_SCK, cw::PinFunction::SPI1_MISO, cw::PinFunction::SPI1_MOSI,
     PIN_SPI_SCK, PIN_SPI_MISO, PIN_SPI_MOSI,
+    (uint8_t)7,     /* DMAClass::SPI1_TX */
 };
 static const SpiDef kSpi2 = {
     CW_SPI2, CW_PERIPH_SPI2,
     cw::PinFunction::SPI2_SCK, cw::PinFunction::SPI2_MISO, cw::PinFunction::SPI2_MOSI,
     PIN_SPI2_SCK, PIN_SPI2_MISO, PIN_SPI2_MOSI,
+    (uint8_t)9,     /* DMAClass::SPI2_TX */
 };
 static const SpiDef kSpi3 = {
     CW_SPI3, CW_PERIPH_SPI3,
     cw::PinFunction::SPI3_SCK, cw::PinFunction::SPI3_MISO, cw::PinFunction::SPI3_MOSI,
     PIN_SPI3_SCK, PIN_SPI3_MISO, PIN_SPI3_MOSI,
+    (uint8_t)11,    /* DMAClass::SPI3_TX */
 };
 
 /* Compile-time check that the default pins really carry the signal. */
@@ -56,7 +65,8 @@ SPIClass SPI3(kSpi3);
 SPIClass::SPIClass(const SpiDef &def)
     : _def(def), _sck(def.sckDefault), _miso(def.misoDefault), _mosi(def.mosiDefault),
       _sckOn(0xFFu), _misoOn(0xFFu), _mosiOn(0xFFu),
-      _clock(4000000u), _order(MSBFIRST), _mode(SPI_MODE0), _begun(false)
+      _clock(4000000u), _order(MSBFIRST), _mode(SPI_MODE0), _begun(false),
+      _dmaBusy(false)
 {
 }
 
@@ -219,6 +229,38 @@ void SPIClass::transfer(void *buf, size_t count)
     }
 }
 
+/* Transmit-only burst.  The byte-wise handshake above waits for the echo of
+   every byte before queueing the next one, so the bus idles for roughly a
+   byte time between bytes and a display stream runs at about half the SCK
+   rate.  When the caller does not want the received data - a display, an SD
+   card, a DAC - the shift register can be refilled the moment TXE comes up
+   and the echo simply drained, which keeps SCK busy continuously. */
+void SPIClass::write(uint8_t data)
+{
+    write(&data, 1);
+}
+
+void SPIClass::write(const void *buf, size_t count)
+{
+    const uint8_t *p = (const uint8_t *)buf;
+    SPI_TypeDef   *r = _def.reg;
+
+    for (size_t i = 0; i < count; i++) {
+        while ((r->ISR & SPI_ISR_TXE_Msk) == 0u) {
+        }
+        r->DR = (uint32_t)p[i];
+        /* keep the RX side empty so a long burst never latches OV */
+        if ((r->ISR & SPI_ISR_RXNE_Msk) != 0u) {
+            (void)r->DR;
+        }
+    }
+    while ((r->ISR & SPI_ISR_BUSY_Msk) != 0u) {
+    }
+    if ((r->ISR & SPI_ISR_RXNE_Msk) != 0u) {
+        (void)r->DR;
+    }
+}
+
 void SPIClass::setBitOrder(uint8_t order)
 {
     _order = order;
@@ -244,4 +286,53 @@ void SPIClass::setClockDivider(uint8_t div)
     if (_begun) {
         applySettings();
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* DMA transmit                                                        */
+/*                                                                    */
+/* The display path is write-only and long: one band is two kilobytes */
+/* of pure shifting and the CPU has nothing useful to do while it     */
+/* drains.  writeDma() arms the channel and returns, so the renderer  */
+/* can fill the other band buffer while this one is still moving.     */
+/* ------------------------------------------------------------------ */
+bool SPIClass::writeDma(const void *buf, size_t count)
+{
+    if (!buf || count == 0 || count > 0xFFFFu) return false;
+
+    SPI_TypeDef *r = _def.reg;
+    while (r->ISR_f.BUSY) { }                  /* never stack two bursts */
+
+    r->CR2 |= SPI_CR2_TXDMAEN;                  /* SPI_DMAReq_Tx: bit 2 of CR2 */
+    if (!DMA.start(DMAClass::CH1, buf, (void *)&r->DR, (uint32_t)count,
+                   1, true, false, (int8_t)_def.dmaTxSrc)) {
+        r->CR2 &= ~SPI_CR2_TXDMAEN;
+        return false;
+    }
+    _dmaBusy = true;
+    return true;
+}
+
+/* busy until the channel has moved its last byte AND the shifter has pushed it
+   out; checking BUSY as well keeps CS# from falling in the middle of a frame */
+bool SPIClass::dmaBusy()
+{
+    if (!_dmaBusy) return false;
+    if (DMA.busy(DMAClass::CH1)) return true;
+    if (_def.reg->ISR_f.BUSY) return true;
+    return false;
+}
+
+void SPIClass::dmaWait()
+{
+    if (!_dmaBusy) return;
+
+    while (dmaBusy()) { }
+
+    SPI_TypeDef *r = _def.reg;
+    r->CR2 &= ~SPI_CR2_TXDMAEN;
+    (void)DMA.done(DMAClass::CH1);
+    while (r->ISR_f.RXNE) (void)r->DR;          /* drop the echo of this burst */
+    r->ICR_f.OV = 1u;                           /* and any overflow it latched */
+    _dmaBusy = false;
 }

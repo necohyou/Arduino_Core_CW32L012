@@ -227,3 +227,31 @@ static const uint8_t SCL  = PIN_WIRE_SCL;
 
 #define digitalPinIsValid(p)    ((uint8_t)(p) < NUM_DIGITAL_PINS && \
                                  ((CW_PORT_BITS((uint8_t)(p) >> 4) >> ((uint8_t)(p) & 0x0Fu)) & 1u))
+
+/* ---- fast pin I/O (port register access) -------------------------------
+   Third-party libraries (Adafruit_BusIO among them) drive CS/CLK through
+   these, e.g.  *portOutputRegister(port) |= mask;  /  &= ~mask;
+   CW32's ODR is one bit per pin and writable, so a plain read-modify-write
+   works; IDR is the read side. */
+#include "cw32l012.h"   /* GPIO_TypeDef: this header is also pulled in from
+                           PinMux.h before Arduino.h reaches the register map */
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+GPIO_TypeDef *cw_gpio_port(uint8_t port);
+#ifdef __cplusplus
+}
+#endif
+
+static inline volatile uint32_t *portOutputRegister(uint8_t port)
+{
+    return &cw_gpio_port(port)->ODR;
+}
+
+static inline volatile uint32_t *portInputRegister(uint8_t port)
+{
+    /* IDR is declared __IM (read-only); drop the qualifier so libraries that
+       type the pointer as plain "volatile uint32_t *" still compile. */
+    return (volatile uint32_t *)&cw_gpio_port(port)->IDR;
+}

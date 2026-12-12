@@ -16,8 +16,9 @@ supported by this release.
   API. Default is `Disabled`, so normal builds stay small and fast.
 - Any-pin UART, SPI and I²C routing through `PinMux` (SWD pins PA13/PA14
   excepted).
-- 22 bundled libraries and 44 examples, including Wire, SPI, SPI slave, DAC,
-  RTC, DMA, EEPROM, SD/FAT16, watchdog, op-amps, comparators and more.
+- 23 bundled libraries and 47 examples, including Wire, SPI, SPI slave, DAC,
+  RTC, DMA, EEPROM, SD/FAT16, watchdog, op-amps, comparators, a 4-bit grey
+  OLED driver with its anti-aliased drawing layer, and more.
 - Arm Clang with LTO, picolibc, CMSIS-Core 6.4.0, SEGGER RTT backend.
 - OpenOCD upload with CMSIS-DAP or J-Link; flash verify is part of the flow.
 - 0.0.1 is the first public release.
@@ -125,8 +126,9 @@ Other pins fall back to software PWM / `pulseInLong()`.
 | Timing / system | `RTC`, `Watchdog`, `WWDT`, `LowPower`, `HSE` |
 | Memory / storage | `EEPROM`, `SD` (SPI1 + FAT16), `DMA` |
 | Signal | `IRMOD` |
+| Display | `SSD1327` (128×128 4 bpp OLED, banded + DMA), `EGFX` (anti-aliased 16-level drawing) |
 
-Every bundled library has at least one example. The platform ships 44
+Every bundled library has at least one example. The platform ships 47
 examples under `libraries/*/examples`.
 
 ## Command-line build and flash
@@ -167,7 +169,7 @@ mcu/inc/                  CW32L012 register headers (CMSIS-Core)
 mcu/src/                  SPL sources and system_cw32l012.c
 mcu/target/               linker script, FLM, OpenOCD config
 variants/Generic/         pins_arduino.h
-libraries/                22 libraries and 44 examples
+libraries/                23 libraries and 47 examples
 dist/                     Board Manager platform archive
 package/                  tools list and packaging notes
 package_whxy_index.json   Board Manager index (Windows-only)

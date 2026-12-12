@@ -5,7 +5,7 @@
   The drawing code below is a line-by-line translation of the Rust loop: same
   colours, same geometry, same triangle waves, same 30 fps pacing.  Only the
   framebuffer differs — the Rust version kept a flat 8 KiB Gray4 buffer, this
-  one lets the driver run `scene()` once per 8-line band because 8 KiB does
+  one lets the driver run `scene()` once per 32-row band because 8 KiB does
   not fit in 8 KiB of RAM.
 
   Wiring: SCK = PA05, MOSI = PA07, CS = PA04, DC = PA02, RST = PA03, VCC = 3V3.
